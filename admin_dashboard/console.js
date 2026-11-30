@@ -816,8 +816,18 @@ async function viewAudit() {
 // ---- wf-22: trail areas (the free coffee, Q-58) ----
 // The owner picks an uploaded map, drags a loop around a trail network, names it and saves it. An area is saved as points on the earth
 // (not as part of a map file), so a map update leaves every area where it was. Anyone inside any area, out and moving, counts (a later step).
-const MAP_BUCKET = 'https://pub-bdde5cbc9ef549bab2bb38050a68c606.r2.dev/'
+const MAP_BUCKET = 'https://maps.trailsafety.app/'
+const MAP_BUCKET_FALLBACK = 'https://pub-bdde5cbc9ef549bab2bb38050a68c606.r2.dev/'   // kept in case our own address ever has trouble
 let trailMap = null, mapProtocol = null
+// Opens an uploaded map file from our own address, else from the old one. `hdr` null: neither could be loaded.
+async function openMapFile(file) {
+  for (const base of [MAP_BUCKET, MAP_BUCKET_FALLBACK]) {
+    const url = base + file, f = new pmtiles.PMTiles(url)
+    mapProtocol.add(f)
+    try { return { url, hdr: await f.getHeader() } } catch { /* try the next address */ }
+  }
+  return { url: MAP_BUCKET + file, hdr: null }
+}
 const ringKm2 = (ring) => { const mlat = ring.reduce((s, p) => s + p[1], 0) / ring.length, kx = 111320 * Math.cos((mlat * Math.PI) / 180); let s = 0
   ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; s += p[0] * kx * q[1] * 110540 - q[0] * kx * p[1] * 110540 }); return Math.abs(s) / 2 / 1e6 }
 const cross2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -866,10 +876,13 @@ async function viewOutNow(regionId) {
   const [{ data: maps }, { data: first }] = await Promise.all([api('trail_maps'), api('out_now')])
   if (!maps.length) return shell('out-now', `<h1>Out now</h1><p class="hint">There is no uploaded map yet.</p>`)
   if (!mapProtocol) { mapProtocol = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', mapProtocol.tile) }
-  const heads = await Promise.all(maps.map(async (m) => { const f = new pmtiles.PMTiles(MAP_BUCKET + m.file); mapProtocol.add(f); try { return await f.getHeader() } catch { return null } }))
+  const loaded = await Promise.all(maps.map((m) => openMapFile(m.file)))
+  const heads = loaded.map((l) => l.hdr)
   const inside = (h, p) => h && p.lng >= h.minLon && p.lng <= h.maxLon && p.lat >= h.minLat && p.lat <= h.maxLat
   const i = Math.max(0, maps.findIndex((m) => m.id === regionId)), cur = maps[i], hdr = heads[i]
+  const mapsFailed = maps.length > 0 && heads.every((h) => !h)
   const side = (pts) => {
+    if (mapsFailed) return `<h2>${pts.length} out now</h2><p class="errmsg">Maps couldn’t load. Check your connection and try again.</p>`
     const elsewhere = pts.filter((p) => !heads.some((h) => inside(h, p))).length
     const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     return `<h2>${pts.length} out now</h2>
@@ -880,7 +893,7 @@ async function viewOutNow(regionId) {
   const fc = (pts) => ({ type: 'FeatureCollection', features: pts.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) })
   shell('out-now', `<h1>Out now</h1><p class="hint">Everyone out on the trails right now, as anonymous dots: no names, the same view a member has from home. Members who hide their location are dots too.</p>
     <div class="ta"><div id="taside">${side(first)}</div><div id="tamap"></div></div>`)
-  const url = MAP_BUCKET + cur.file
+  const url = loaded[i].url
   const map = (outMap = new maplibregl.Map({ container: 'tamap', style: TRAIL_STYLE(url), center: hdr ? [(hdr.minLon + hdr.maxLon) / 2, (hdr.minLat + hdr.maxLat) / 2] : [22.46, -33.96], zoom: 10, attributionControl: { compact: true } }))
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
   map.on('load', () => {
@@ -915,10 +928,8 @@ async function viewTrailAreas(regionId) {
     <div class="ta"><div id="taside"></div><div id="tamap"></div></div>`)
   $('#mapsel').onchange = (e) => { location.hash = `#/trail-areas/${e.target.value}` }
 
-  const url = MAP_BUCKET + cur.file
   if (!mapProtocol) { mapProtocol = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', mapProtocol.tile) }
-  const file = new pmtiles.PMTiles(url); mapProtocol.add(file)
-  let hdr = null; try { hdr = await file.getHeader() } catch { /* the map still opens without it */ }
+  const { url, hdr } = await openMapFile(cur.file)          // without a header the map still opens
   const map = (trailMap = new maplibregl.Map({ container: 'tamap', style: TRAIL_STYLE(url), center: hdr ? [(hdr.minLon + hdr.maxLon) / 2, (hdr.minLat + hdr.maxLat) / 2] : [22.46, -33.96], zoom: 10, attributionControl: { compact: true } }))
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
   const inMap = (ring) => !hdr || ring.some((p) => p[0] >= hdr.minLon && p[0] <= hdr.maxLon && p[1] >= hdr.minLat && p[1] <= hdr.maxLat)
