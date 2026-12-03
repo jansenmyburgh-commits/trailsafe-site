@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "za.co.trailsafe.app",
+      "sha256_cert_fingerprints": [
+        "BE:0C:A3:05:AB:46:C5:E1:F3:55:97:DF:5E:AD:C9:76:FD:1D:70:6C:57:A1:3E:22:7B:A9:9C:46:AC:B1:2C:35",
+        "7F:0C:D9:25:2A:98:FC:F6:BC:0D:34:94:8A:9A:93:3A:90:58:5F:4A:3A:61:7A:70:68:44:10:B0:B5:EB:DB:59"
+      ]
+    }
+  }
+]
