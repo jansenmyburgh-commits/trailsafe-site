@@ -1,0 +1,2 @@
+# Serve the .well-known folder (app links for trailsafety.app/vouch).
+include: [".well-known"]
