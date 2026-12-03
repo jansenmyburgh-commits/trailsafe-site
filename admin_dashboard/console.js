@@ -868,7 +868,8 @@ const TRAIL_STYLE = (url) => ({
   ],
 })
 // ---- wf-39 Out now (signed off 24 Nov 2026, "anonymous dots only"): everyone out right now as dots, per uploaded map. The server sends
-// positions only (no id, name, community or mode); hidden members are dots too. Refreshes every 30 seconds while the page is open.
+// positions only (no id, name, community or mode). A member who hides their location comes with no position (owner, 3 Dec 2026): counted,
+// never drawn. Refreshes every 30 seconds while the page is open.
 let outMap = null, outTimer = null
 async function viewOutNow(regionId) {
   if (outMap) { outMap.remove(); outMap = null }
@@ -878,20 +879,22 @@ async function viewOutNow(regionId) {
   if (!mapProtocol) { mapProtocol = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', mapProtocol.tile) }
   const loaded = await Promise.all(maps.map((m) => openMapFile(m.file)))
   const heads = loaded.map((l) => l.hdr)
-  const inside = (h, p) => h && p.lng >= h.minLon && p.lng <= h.maxLon && p.lat >= h.minLat && p.lat <= h.maxLat
+  const inside = (h, p) => h && p.lat != null && p.lng >= h.minLon && p.lng <= h.maxLon && p.lat >= h.minLat && p.lat <= h.maxLat
   const i = Math.max(0, maps.findIndex((m) => m.id === regionId)), cur = maps[i], hdr = heads[i]
   const mapsFailed = maps.length > 0 && heads.every((h) => !h)
   const side = (pts) => {
     if (mapsFailed) return `<h2>${pts.length} out now</h2><p class="errmsg">Maps couldn’t load. Check your connection and try again.</p>`
-    const elsewhere = pts.filter((p) => !heads.some((h) => inside(h, p))).length
+    const hidden = pts.filter((p) => p.lat == null).length
+    const elsewhere = pts.filter((p) => p.lat != null && !heads.some((h) => inside(h, p))).length
     const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     return `<h2>${pts.length} out now</h2>
       ${maps.map((m, j) => `<a class="arow${j === i ? ' on' : ''}" href="#/out-now/${m.id}"><b>${esc(m.name)}</b><small>${pts.filter((p) => inside(heads[j], p)).length} out</small></a>`).join('')}
       ${elsewhere ? `<div class="arow"><b>Not on a map yet</b><small>${elsewhere} out where there’s no uploaded map</small></div>` : ''}
+      ${hidden ? `<div class="arow"><b>Location hidden</b><small>${hidden} out, not shown on any map</small></div>` : ''}
       <p class="muted">Updated ${t}. Refreshes every 30 seconds.</p>`
   }
-  const fc = (pts) => ({ type: 'FeatureCollection', features: pts.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) })
-  shell('out-now', `<h1>Out now</h1><p class="hint">Everyone out on the trails right now, as anonymous dots: no names, the same view a member has from home. Members who hide their location are dots too.</p>
+  const fc = (pts) => ({ type: 'FeatureCollection', features: pts.filter((p) => p.lat != null).map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) })
+  shell('out-now', `<h1>Out now</h1><p class="hint">Members out on the trails right now, as anonymous dots: no names, the same view a member has from home. Members who hide their location are counted, with no dot.</p>
     <div class="ta"><div id="taside">${side(first)}</div><div id="tamap"></div></div>`)
   const url = loaded[i].url
   const map = (outMap = new maplibregl.Map({ container: 'tamap', style: TRAIL_STYLE(url), center: hdr ? [(hdr.minLon + hdr.maxLon) / 2, (hdr.minLat + hdr.maxLat) / 2] : [22.46, -33.96], zoom: 10, attributionControl: { compact: true } }))
