@@ -191,6 +191,7 @@ function route() {
     if (p === 'people') return viewPeople()
     if (p === 'requests') return viewRequests()
     if (p === 'request') return viewRequest(a)
+    if (p === 'group-ready') return viewGroupReady()
     if (p === 'feedback') return viewFeedback(q.get('f') || 'all')
     if (p === 'report') return viewReport(a)
     if (p === 'problems') return viewProblems()
@@ -756,10 +757,52 @@ function addToCommunity(p, comms) {
 const pill = (s) => `<span class="pill ${s}">${s === 'new' ? 'New' : s === 'read' ? 'Read' : 'Done'}</span>`
 async function viewRequests() {
   const { data } = await api('group_requests'); counts.requests = data.filter((x) => x.status === 'new').length
-  shell('requests', `<h1>Group requests</h1><p class="hint">People asking for a new community group (from the picker). Newest first. Only groups we can verify are approved.</p>
+  shell('requests', `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>Group requests</h1><p class="hint">People asking for a new community group (from the picker). Newest first. Only groups we can verify are approved.</p></div><a class="btn go" href="#/group-ready" style="text-decoration:none">Tell people a group is ready</a></div>
     <table><tr><th>When</th><th>From</th><th>Group</th><th>Where</th><th>How to verify</th><th>Status</th></tr>
-    ${data.map((r) => `<tr class="click" data-id="${r.id}"><td>${when(r.created_at)}</td><td>${esc(r.asker_name || 'A former member')}</td><td><b>${esc(r.group_name)}</b></td><td>${esc(r.where_text)}</td><td>${esc(r.how_to_verify)}</td><td>${pill(r.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No requests yet.</td></tr>'}</table>`)
+    ${data.map((r) => `<tr class="click" data-id="${r.id}"><td>${when(r.created_at)}</td><td>${esc(r.asker_name || 'A former member')}</td><td><b>${esc(r.group_name)}</b></td><td>${esc(r.where_text)}</td><td>${esc(r.how_to_verify)}</td><td>${pill(r.status)}${r.status === 'done' && r.done_how ? ` <span class="muted">${r.done_how === 'added' ? 'Added' : 'Told'}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No requests yet.</td></tr>'}</table>`)
   document.querySelectorAll('tr.click').forEach((t) => (t.onclick = () => (location.hash = `#/request/${t.dataset.id}`)))
+}
+// ---- GROUPREADY-1 (wf-59): tell the people who asked for a group that it is ready ----
+async function viewGroupReady() {
+  const [{ data: comms }, { data: people }] = await Promise.all([api('communities'), api('group_request_people')])
+  const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const first = comms[0]
+  shell('requests', `<p><a href="#/requests">‹ Group requests</a></p><h1>Tell people a group is ready</h1>
+    <label for="gc">The community</label><select id="gc">${comms.map((c) => `<option value="${c.community_id}">${esc(c.name)}</option>`).join('')}</select>
+    <p class="hint" style="margin-top:14px">Who asked and is not in a community yet · ${people.length} ${people.length === 1 ? 'person' : 'people'} · tick the ones to reach. Names that match the community apart from capitals and spaces are ticked for you.</p>
+    ${people.length ? `<table><tr><th></th><th>Name</th><th>Group, as they typed it</th><th>Where</th><th>How to verify</th><th>When</th></tr>
+    ${people.map((p, i) => `<tr><td><input type="checkbox" class="tk" data-i="${i}"></td><td><b>${esc(p.full_name)}</b><br><span class="muted">${esc(p.email || '')}</span></td><td><b>${esc(p.group_name)}</b></td><td>${esc(p.where_text)}</td><td>${esc(p.how_to_verify)}</td><td>${when(p.created_at)}</td></tr>`).join('')}</table>`
+      : '<p class="hint" style="margin-top:18px">Nobody is waiting: everyone who asked is already in a community, or was already dealt with.</p>'}
+    <div class="row" style="margin-top:16px"><button class="btn go" id="add">Add and tell them</button><button class="btn" id="tell">Tell them it is ready</button><span class="muted" id="cnt"></span></div>
+    <p class="hint">Add and tell: they join straight away as members and get “You’re in”. Tell them it is ready: nobody is added; they get a message and can ask to join.</p>`)
+  if (!first) return
+  const boxes = () => [...document.querySelectorAll('.tk')]
+  const chosen = () => boxes().filter((b) => b.checked).map((b) => people[+b.dataset.i])
+  const sync = () => { const n = chosen().length; $('#cnt').textContent = `${n} ticked`; $('#add').disabled = $('#tell').disabled = n === 0 }
+  const preTick = () => { const cn = norm($('#gc').selectedOptions[0].textContent); boxes().forEach((b) => (b.checked = norm(people[+b.dataset.i].group_name) === cn)); sync() }
+  $('#gc').onchange = preTick
+  boxes().forEach((b) => (b.onchange = sync))
+  preTick()
+  const ask = (kind) => {
+    const who = chosen(), cname = $('#gc').selectedOptions[0].textContent, m = $('#modal')
+    const names = who.map((p) => esc(p.full_name)).join(', ')
+    m.innerHTML = kind === 'add'
+      ? `<div class="box"><h2>Add ${who.length} ${who.length === 1 ? 'person' : 'people'} to ${esc(cname)}?</h2><p>${names} join straight away as members, with no community join code, and each gets a notice: “You’re in ${esc(cname)}”. Anyone already in another community is left out and listed.</p><p class="muted">This is recorded in the audit trail. Their requests are marked Done (Added).</p><div class="row"><button class="btn go" id="yes">Add and tell</button><button class="btn" id="no">Cancel</button></div></div>`
+      : `<div class="box"><h2>Tell ${who.length} ${who.length === 1 ? 'person' : 'people'} ${esc(cname)} is ready?</h2><p>${names} ${who.length === 1 ? 'is' : 'are'} not added. Each gets a notice that ${esc(cname)} is on TrailSafe and that they can ask to join it. They still go through the email code, mobile code and vouches.</p><p class="muted">This is recorded in the audit trail. Their requests are marked Done (Told).</p><div class="row"><button class="btn go" id="yes">Send</button><button class="btn" id="no">Cancel</button></div></div>`
+    m.hidden = false
+    $('#no').onclick = () => { m.hidden = true }
+    $('#yes').onclick = () => guard(async () => {
+      $('#yes').disabled = true
+      const users = who.map((p) => p.user_id), community = $('#gc').value
+      const { data } = await api(kind === 'add' ? 'group_add_requesters' : 'group_tell_ready', { community, users })
+      m.hidden = true
+      const left = (data.skipped || []).map((x) => x.name).join(', ')
+      toast(kind === 'add' ? `Added ${data.added}.${left ? ` Left out, in another community: ${left}.` : ''}` : `Told ${data.told}.`)
+      viewGroupReady()
+    })
+  }
+  $('#add').onclick = () => ask('add')
+  $('#tell').onclick = () => ask('tell')
 }
 async function viewRequest(id) {
   const { data } = await api('group_requests'); const r = data.find((x) => x.id === id)
