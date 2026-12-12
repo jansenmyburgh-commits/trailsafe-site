@@ -769,9 +769,9 @@ async function viewGroupReady() {
   const first = comms[0]
   shell('requests', `<p><a href="#/requests">‹ Group requests</a></p><h1>Tell people a group is ready</h1>
     <label for="gc">The community</label><select id="gc">${comms.map((c) => `<option value="${c.community_id}">${esc(c.name)}</option>`).join('')}</select>
-    <p class="hint" style="margin-top:14px">Who asked and is not in a community yet · ${people.length} ${people.length === 1 ? 'person' : 'people'} · tick the ones to reach. Names that match the community apart from capitals and spaces are ticked for you.</p>
+    <p class="hint" style="margin-top:14px">Everyone who is not in a community yet · ${people.length} ${people.length === 1 ? 'person' : 'people'} · those who asked for a group are first. Tick the ones to reach. Names that match the community apart from capitals and spaces are ticked for you.</p>
     ${people.length ? `<table><tr><th></th><th>Name</th><th>Group, as they typed it</th><th>Where</th><th>How to verify</th><th>When</th></tr>
-    ${people.map((p, i) => `<tr><td><input type="checkbox" class="tk" data-i="${i}"></td><td><b>${esc(p.full_name)}</b><br><span class="muted">${esc(p.email || '')}</span></td><td><b>${esc(p.group_name)}</b></td><td>${esc(p.where_text)}</td><td>${esc(p.how_to_verify)}</td><td>${when(p.created_at)}</td></tr>`).join('')}</table>`
+    ${people.map((p, i) => `<tr><td><input type="checkbox" class="tk" data-i="${i}"></td><td><b>${esc(p.full_name)}</b><br><span class="muted">${esc(p.email || '')}</span></td><td>${p.group_name ? `<b>${esc(p.group_name)}</b>` : '<span class="muted">did not ask for a group</span>'}</td><td>${esc(p.where_text)}</td><td>${esc(p.how_to_verify)}</td><td>${when(p.created_at)}</td></tr>`).join('')}</table>`
       : '<p class="hint" style="margin-top:18px">Nobody is waiting: everyone who asked is already in a community, or was already dealt with.</p>'}
     <div class="row" style="margin-top:16px"><button class="btn go" id="add">Add and tell them</button><button class="btn" id="tell">Tell them it is ready</button><span class="muted" id="cnt"></span></div>
     <p class="hint">Add and tell: they join straight away as members and get “You’re in”. Tell them it is ready: nobody is added; they get a message and can ask to join.</p>`)
