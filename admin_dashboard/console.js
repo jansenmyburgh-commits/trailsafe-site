@@ -735,14 +735,20 @@ const fmtMobile = (m) => { const d = String(m).replace(/^\+27/, '0'); return /^0
 async function viewPeople() {
   shell('people', `<h1>People</h1><p class="hint">Everyone who has signed up in the app. People who joined before we asked for a mobile number have none yet.</p><input id="q" type="search" placeholder="Search by name, email or mobile" style="margin-top:14px"><div id="out"></div>`)
   const { data: comms } = await api('communities')
-  const draw = async () => {
-    const { data } = await api('search_people', { query: $('#q').value })
+  // 100 at a time (owner, 13 Dec 2026); the counts and the search cover everyone
+  const PER = 100
+  let data = [], page = 0
+  const show = () => {
     const none = data.filter((p) => !p.community_id).length, nomob = data.filter((p) => !p.mobile).length
-    $('#out').innerHTML = `<p class="hint">${data.length} shown${none ? ` · ${none} not in a community` : ''}${nomob ? ` · ${nomob} without a mobile` : ''}</p><table><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Community and role</th><th></th></tr>
-      ${data.map((p, i) => `<tr><td><b>${esc(p.full_name)}</b></td><td>${esc(p.email)}</td><td>${p.mobile ? `<span style="white-space:nowrap">${esc(fmtMobile(p.mobile))}</span>` : '<span class="muted">None yet</span>'}</td><td>${p.community_id ? esc(p.community) + ' · ' + (p.status === 'approved' ? (p.role === 'admin' ? 'Admin' : 'Member') : esc(p.status)) : '<span class="muted">Not in a community</span>'}</td>
-        <td>${p.community_id ? '' : `<button class="btn small" data-i="${i}">Add to community</button>`}</td></tr>`).join('')}</table>`
+    const pages = Math.max(1, Math.ceil(data.length / PER)), from = page * PER, rows = data.slice(from, from + PER)
+    const pager = pages > 1 ? `<div class="row" style="margin:10px 0"><button class="btn small" data-pg="-1" ${page === 0 ? 'disabled' : ''}>‹ Previous 100</button><span class="muted">Page ${page + 1} of ${pages}</span><button class="btn small" data-pg="1" ${page === pages - 1 ? 'disabled' : ''}>Next 100 ›</button></div>` : ''
+    $('#out').innerHTML = `<p class="hint">${data.length ? `${from + 1}–${from + rows.length} of ${data.length}` : 'Nobody found'}${none ? ` · ${none} not in a community` : ''}${nomob ? ` · ${nomob} without a mobile` : ''}</p>${pager}<table><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Community and role</th><th></th></tr>
+      ${rows.map((p, i) => `<tr><td><b>${esc(p.full_name)}</b></td><td>${esc(p.email)}</td><td>${p.mobile ? `<span style="white-space:nowrap">${esc(fmtMobile(p.mobile))}</span>` : '<span class="muted">None yet</span>'}</td><td>${p.community_id ? esc(p.community) + ' · ' + (p.status === 'approved' ? (p.role === 'admin' ? 'Admin' : 'Member') : esc(p.status)) : '<span class="muted">Not in a community</span>'}</td>
+        <td>${p.community_id ? '' : `<button class="btn small" data-i="${from + i}">Add to community</button>`}</td></tr>`).join('')}</table>${pager}`
     document.querySelectorAll('#out [data-i]').forEach((b) => (b.onclick = () => addToCommunity(data[+b.dataset.i], comms)))
+    document.querySelectorAll('#out [data-pg]').forEach((b) => (b.onclick = () => { page = Math.min(pages - 1, Math.max(0, page + Number(b.dataset.pg))); show(); window.scrollTo(0, 0) }))
   }
+  const draw = async () => { ({ data } = await api('search_people', { query: $('#q').value })); page = 0; show() }
   $('#q').oninput = debounce(() => guard(draw), 250)
   await draw()
 }
