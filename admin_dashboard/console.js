@@ -730,14 +730,16 @@ async function viewCoffee() {
 }
 
 // ---- F / G: people ----
+// wf-68: a confirmed mobile, stored as +27…, shown as 082 555 0142
+const fmtMobile = (m) => { const d = String(m).replace(/^\+27/, '0'); return /^0\d{9}$/.test(d) ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : m }
 async function viewPeople() {
-  shell('people', `<h1>People</h1><p class="hint">Everyone who has signed up in the app.</p><input id="q" type="search" placeholder="Search by name or email" style="margin-top:14px"><div id="out"></div>`)
+  shell('people', `<h1>People</h1><p class="hint">Everyone who has signed up in the app. People who joined before we asked for a mobile number have none yet.</p><input id="q" type="search" placeholder="Search by name, email or mobile" style="margin-top:14px"><div id="out"></div>`)
   const { data: comms } = await api('communities')
   const draw = async () => {
     const { data } = await api('search_people', { query: $('#q').value })
-    const none = data.filter((p) => !p.community_id).length
-    $('#out').innerHTML = `<p class="hint">${data.length} shown${none ? ` · ${none} not in a community` : ''}</p><table><tr><th>Name</th><th>Email</th><th>Community and role</th><th></th></tr>
-      ${data.map((p, i) => `<tr><td><b>${esc(p.full_name)}</b></td><td>${esc(p.email)}</td><td>${p.community_id ? esc(p.community) + ' · ' + (p.status === 'approved' ? (p.role === 'admin' ? 'Admin' : 'Member') : esc(p.status)) : '<span class="muted">Not in a community</span>'}</td>
+    const none = data.filter((p) => !p.community_id).length, nomob = data.filter((p) => !p.mobile).length
+    $('#out').innerHTML = `<p class="hint">${data.length} shown${none ? ` · ${none} not in a community` : ''}${nomob ? ` · ${nomob} without a mobile` : ''}</p><table><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Community and role</th><th></th></tr>
+      ${data.map((p, i) => `<tr><td><b>${esc(p.full_name)}</b></td><td>${esc(p.email)}</td><td>${p.mobile ? `<span style="white-space:nowrap">${esc(fmtMobile(p.mobile))}</span>` : '<span class="muted">None yet</span>'}</td><td>${p.community_id ? esc(p.community) + ' · ' + (p.status === 'approved' ? (p.role === 'admin' ? 'Admin' : 'Member') : esc(p.status)) : '<span class="muted">Not in a community</span>'}</td>
         <td>${p.community_id ? '' : `<button class="btn small" data-i="${i}">Add to community</button>`}</td></tr>`).join('')}</table>`
     document.querySelectorAll('#out [data-i]').forEach((b) => (b.onclick = () => addToCommunity(data[+b.dataset.i], comms)))
   }
@@ -957,36 +959,36 @@ const TRAIL_STYLE = (url) => ({
 // positions only (no id, name, community or mode). A member who hides their location comes with no position (owner, 3 Dec 2026): counted,
 // never drawn. Refreshes every 30 seconds while the page is open.
 let outMap = null, outTimer = null
-async function viewOutNow(regionId) {
+// wf-39 Out now, per community since wf-67: the list counts each person once, in their own community (a map file's rectangle overlaps
+// its neighbours, so counting by map counted some people twice). The dots stay anonymous: no name, no community. A community opens the
+// map it is linked to, with every dot on that map.
+async function viewOutNow(communityId) {
   if (outMap) { outMap.remove(); outMap = null }
   clearTimeout(outTimer)
-  const [{ data: maps }, { data: first }] = await Promise.all([api('trail_maps'), api('out_now')])
+  const [{ data: maps }, { data: first }, { data: firstC }] = await Promise.all([api('trail_maps'), api('out_now'), api('out_now_communities')])
   if (!maps.length) return shell('out-now', `<h1>Out now</h1><p class="hint">There is no uploaded map yet.</p>`)
   if (!mapProtocol) { mapProtocol = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', mapProtocol.tile) }
-  const loaded = await Promise.all(maps.map((m) => openMapFile(m.file)))
-  const heads = loaded.map((l) => l.hdr)
-  const inside = (h, p) => h && p.lat != null && p.lng >= h.minLon && p.lng <= h.maxLon && p.lat >= h.minLat && p.lat <= h.maxLat
-  const i = Math.max(0, maps.findIndex((m) => m.id === regionId)), cur = maps[i], hdr = heads[i]
-  const mapsFailed = maps.length > 0 && heads.every((h) => !h)
-  const side = (pts) => {
-    if (mapsFailed) return `<h2>${pts.length} out now</h2><p class="errmsg">Maps couldn’t load. Check your connection and try again.</p>`
-    const hidden = pts.filter((p) => p.lat == null).length
-    const elsewhere = pts.filter((p) => p.lat != null && !heads.some((h) => inside(h, p))).length
+  const cur = firstC.find((c) => c.community_id === communityId) || [...firstC].sort((a, b) => b.out - a.out)[0]
+  const m = maps.find((x) => x.id === cur?.region_id) || maps[0]
+  const { url, hdr } = await openMapFile(m.file)
+  const inside = (p) => hdr && p.lat != null && p.lng >= hdr.minLon && p.lng <= hdr.maxLon && p.lat >= hdr.minLat && p.lat <= hdr.maxLat
+  const side = (cs) => {
     const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-    return `<h2>${pts.length} out now</h2>
-      ${maps.map((m, j) => `<a class="arow${j === i ? ' on' : ''}" href="#/out-now/${m.id}"><b>${esc(m.name)}</b><small>${pts.filter((p) => inside(heads[j], p)).length} out</small></a>`).join('')}
-      ${elsewhere ? `<div class="arow"><b>Not on a map yet</b><small>${elsewhere} out where there’s no uploaded map</small></div>` : ''}
-      ${hidden ? `<div class="arow"><b>Location hidden</b><small>${hidden} out, not shown on any map</small></div>` : ''}
+    const out = cs.filter((c) => c.out).sort((a, b) => b.out - a.out || a.name.localeCompare(b.name)), none = cs.filter((c) => !c.out)
+    return `<h2>${out.reduce((n, c) => n + c.out, 0)} out now</h2>
+      ${out.map((c) => `<a class="arow${c.community_id === cur?.community_id ? ' on' : ''}" href="#/out-now/${c.community_id}"><b>${esc(c.name)}</b><small>${c.out} out${c.hidden ? `, ${c.hidden} with location hidden` : ''}</small></a>`).join('')}
+      ${none.length ? `<div class="arow"><b>Nobody out</b><small>${none.map((c) => esc(c.name)).join(', ')}</small></div>` : ''}
       <p class="muted">Updated ${t}. Refreshes every 30 seconds.</p>`
   }
+  const onmap = (pts) => `Map: <b>${esc(m.name)}</b>${cur?.out ? `, where ${esc(cur.name)} is` : ''}. Dots on it now, from any community: ${pts.filter(inside).length}.`
   const fc = (pts) => ({ type: 'FeatureCollection', features: pts.filter((p) => p.lat != null).map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) })
-  shell('out-now', `<h1>Out now</h1><p class="hint">Members out on the trails right now, as anonymous dots: no names, the same view a member has from home. Members who hide their location are counted, with no dot.</p>
-    <div class="ta"><div id="taside">${side(first)}</div><div id="tamap"></div></div>`)
-  const url = loaded[i].url
+  shell('out-now', `<h1>Out now</h1><p class="hint">Members out on the trails right now, counted in their own community. On the map they are anonymous dots: no names, the same view a member has from home. Members who hide their location are counted, with no dot.</p>
+    <p id="onmap" class="muted" style="margin:0 0 10px">${onmap(first)}</p>
+    <div class="ta"><div id="taside">${side(firstC)}</div><div id="tamap"></div></div>`)
   const map = (outMap = new maplibregl.Map({ container: 'tamap', style: TRAIL_STYLE(url), center: hdr ? [(hdr.minLon + hdr.maxLon) / 2, (hdr.minLat + hdr.maxLat) / 2] : [22.46, -33.96], zoom: 10, attributionControl: { compact: true } }))
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
   map.on('load', () => {
-    const here = first.filter((p) => inside(hdr, p))   // zoom to where people are; the whole map when nobody is out on it
+    const here = first.filter(inside)   // zoom to where people are; the whole map when nobody is out on it
     if (here.length) map.fitBounds([[Math.min(...here.map((p) => p.lng)), Math.min(...here.map((p) => p.lat))], [Math.max(...here.map((p) => p.lng)), Math.max(...here.map((p) => p.lat))]], { padding: 80, maxZoom: 13, animate: false })
     else if (hdr) map.fitBounds([[hdr.minLon, hdr.minLat], [hdr.maxLon, hdr.maxLat]], { padding: 20, animate: false })
     map.addSource('out', { type: 'geojson', data: fc(first) })
@@ -994,7 +996,11 @@ async function viewOutNow(regionId) {
   })
   const tick = async () => {
     if (outMap !== map || !document.getElementById('tamap') || !location.hash.startsWith('#/out-now')) { if (outMap === map) { map.remove(); outMap = null } return }
-    try { const { data: pts } = await api('out_now'); map.getSource('out')?.setData(fc(pts)); $('#taside').innerHTML = side(pts) } catch { /* try again next time */ }
+    try {
+      const [{ data: pts }, { data: cs }] = await Promise.all([api('out_now'), api('out_now_communities')])
+      map.getSource('out')?.setData(fc(pts)); $('#taside').innerHTML = side(cs)
+      $('#onmap').innerHTML = onmap(pts)
+    } catch { /* try again next time */ }
     outTimer = setTimeout(tick, 30000)
   }
   outTimer = setTimeout(tick, 30000)
