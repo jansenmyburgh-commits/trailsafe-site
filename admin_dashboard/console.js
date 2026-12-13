@@ -148,7 +148,7 @@ function viaTouch(session) {
 }
 
 // ---------- the console ----------
-let me = null, counts = { requests: 0, feedback: 0, problems: 0 }
+let me = null, counts = { requests: 0, feedback: 0, problems: 0, matches: 0 }
 async function start() {
   const { data: s } = await sb.auth.getSession()
   if (!s.session) return showEmailStep()
@@ -161,13 +161,13 @@ async function start() {
 }
 async function refreshCounts() {
   try {
-    const [r, f, pr] = await Promise.all([api('group_requests'), api('feedback'), api('problems')])
-    counts = { requests: r.data.filter((x) => x.status === 'new').length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length }
+    const [r, f, pr, am] = await Promise.all([api('group_requests'), api('feedback'), api('problems'), api('admin_matches')])
+    counts = { requests: r.data.filter((x) => x.status === 'new').length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
   } catch { /* the counts are a nicety */ }
 }
-const NAV = [['communities', 'Communities'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
+const NAV = [['communities', 'Communities'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
-  const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : '')
+  const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
   $('#app').innerHTML = `<div class="layout"><nav><div class="brand">TrailSafe</div><div class="sub">Owner console</div>
     ${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}">${l}${badge(k)}</a>`).join('')}
     <div class="who">${esc(me)}<br><button id="signout">Sign out</button></div></nav><main>${inner}</main></div>`
@@ -192,6 +192,7 @@ function route() {
     if (p === 'requests') return viewRequests()
     if (p === 'request') return viewRequest(a)
     if (p === 'group-ready') return viewGroupReady()
+    if (p === 'admin-matches') return viewAdminMatches()
     if (p === 'feedback') return viewFeedback(q.get('f') || 'all')
     if (p === 'report') return viewReport(a)
     if (p === 'problems') return viewProblems()
@@ -803,6 +804,48 @@ async function viewGroupReady() {
   }
   $('#add').onclick = () => ask('add')
   $('#tell').onclick = () => ask('tell')
+}
+// ---- ADMINMATCH-1 (wf-66): people named as a group's admin in a group request who are now in TrailSafe. The server checks every Monday
+// morning (and on "Check now"): a confirmed mobile that matches exactly once both are written the same way, and a name that matches loosely
+// (capitals, accents, short names, small typos). Approve moves the person into the group if needed and makes them its admin. ----
+async function viewAdminMatches() {
+  const [{ data: d }, { data: comms }] = await Promise.all([api('admin_matches'), api('communities')])
+  const list = d.matches, waiting = d.waiting
+  counts.matches = list.length
+  const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  const card = (x, i) => {
+    const strong = x.mobile_match, label = !strong ? 'Name only: check it’s them' : x.name_match ? 'Name and mobile match' : 'Mobile match: check the name'
+    return `<div class="panel">
+      <div class="row" style="justify-content:space-between"><span class="pill ${strong ? 'done' : 'new'}">${label}</span><span class="muted">Found ${day(x.found_at)}</span></div>
+      <h2 style="margin:10px 0 4px">${esc(x.full_name)}, nominated as admin of ${esc(x.group_name)}, is now in TrailSafe</h2>
+      <p style="margin:0">Nominated by <b>${esc(x.asked_by_full)}</b> on ${day(x.asked_at)}, when they asked for “${esc(x.typed_group)}”.</p>
+      <table style="margin-top:8px"><tr><th></th><th>Name</th><th>Mobile</th><th>Group now</th></tr>
+        <tr><td class="muted">In the request</td><td>${esc(x.nominee_name)}</td><td>${x.nominee_mobile ? esc(localMobile(x.nominee_mobile)) : '<span class="muted">not given</span>'}</td><td></td></tr>
+        <tr><td class="muted">In TrailSafe</td><td><b>${esc(x.full_name)}</b></td><td>${x.mobile ? esc(localMobile(x.mobile)) + ' <span class="muted">confirmed</span>' : '<span class="muted">not confirmed</span>'}</td><td>${x.now_community ? esc(x.now_community) + (x.now_role === 'admin' ? ' · Admin' : ' · Member') : '<span class="muted">Not in a community</span>'}</td></tr></table>
+      <label for="g${i}" style="margin-top:12px">Make them admin of</label><select id="g${i}">${x.community_id ? '' : '<option value="" selected>Pick the group</option>'}${comms.map((c) => `<option value="${c.community_id}"${c.community_id === x.community_id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      ${x.linked ? '' : !x.community_id ? `<p class="hint">They typed “${esc(x.typed_group)}”. No group on TrailSafe has that name: pick it. We’ll remember it for this request.</p>` : `<p class="hint">They typed “${esc(x.typed_group)}”. Picked by its name: check it’s the right group. We’ll remember it for this request.</p>`}
+      <div class="row" style="margin-top:12px"><button class="btn go" data-ok="${i}">Approve</button><button class="btn" data-no="${i}">Not them</button></div></div>`
+  }
+  shell('admin-matches', `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>Admin matches</h1><p class="hint">People named as a group’s admin in a group request who are now in TrailSafe. Checked every Monday morning; last checked ${when(d.checked_at)}. A mobile only matches when the person has confirmed theirs with the code.</p></div><button class="btn" id="now">Check now</button></div>
+    ${list.length ? list.map(card).join('') : '<div class="panel"><p>No matches right now. Nobody named as an admin has joined TrailSafe since the last check.</p></div>'}
+    ${waiting.length ? `<h2 style="margin-top:28px">Not in TrailSafe yet</h2><p class="hint">Named as an admin in a request. Checked again every Monday.</p>
+      <table><tr><th>Name</th><th>Mobile</th><th>Group</th><th>Nominated by</th></tr>${waiting.map((w) => `<tr><td><b>${esc(w.nominee_name)}</b></td><td>${w.nominee_mobile ? esc(localMobile(w.nominee_mobile)) : '<span class="muted">not given</span>'}</td><td>${esc(w.group_name)}</td><td>${esc(w.asked_by_full)}, ${day(w.asked_at)}</td></tr>`).join('')}</table>` : ''}`)
+  $('#now').onclick = () => guard(async () => { $('#now').disabled = true; const { data: r } = await api('admin_matches_check'); toast(r.found ? `${r.found} new ${r.found === 1 ? 'match' : 'matches'}.` : 'No new matches.'); viewAdminMatches() })
+  document.querySelectorAll('[data-ok]').forEach((b) => (b.onclick = () => guard(async () => {
+    const x = list[+b.dataset.ok], sel = $(`#g${b.dataset.ok}`), to = sel.value, gname = sel.selectedOptions[0].textContent
+    if (!to) return toast('Pick the group to make them admin of.')
+    const n = x.full_name
+    const how = x.now_community_id === to ? { text: `${n} is already a member of ${gname} and becomes its admin. They get a notification and a message: they’re now its admin, nominated by ${x.asked_by_full}.`, verb: 'Make admin' }
+      : x.now_community_id ? { text: `${n} moves from ${x.now_community} to ${gname} straight away and becomes its admin. A live alert of theirs ends, and they press Start again.${x.now_role === 'admin' ? ` They are an admin of ${x.now_community} now and stop being one there: check it has another admin.` : ''} They get a notification and a message: they’re now its admin, nominated by ${x.asked_by_full}.`, verb: 'Move and make admin' }
+      : { text: `${n} joins ${gname} straight away as its admin, with no community join code. They get a notification and a message: they’re now its admin, nominated by ${x.asked_by_full}.`, verb: 'Add and make admin' }
+    if (!(await confirmBox({ title: `Make ${n} the admin of ${gname}?`, ...how }))) return
+    await api('admin_match_approve', { match: x.id, community: to }); toast(`${n} is now the admin of ${gname}.`); viewAdminMatches()
+  })))
+  document.querySelectorAll('[data-no]').forEach((b) => (b.onclick = () => guard(async () => {
+    const x = list[+b.dataset.no]
+    if (!(await confirmBox({ title: `Not ${x.full_name}?`, text: `This match is hidden and won’t come back. ${x.full_name} stays as they are. The request still names ${x.nominee_name}, so the right person can still be found later.`, verb: 'Not them' }))) return
+    await api('admin_match_dismiss', { match: x.id }); toast('Hidden.'); viewAdminMatches()
+  })))
 }
 async function viewRequest(id) {
   const { data } = await api('group_requests'); const r = data.find((x) => x.id === id)
