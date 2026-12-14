@@ -971,7 +971,7 @@ let outMap = null, outTimer = null
 async function viewOutNow(communityId) {
   if (outMap) { outMap.remove(); outMap = null }
   clearTimeout(outTimer)
-  const [{ data: maps }, { data: first }, { data: firstC }] = await Promise.all([api('trail_maps'), api('out_now'), api('out_now_communities')])
+  const [{ data: maps }, { data: first }, { data: firstC }, { data: week }] = await Promise.all([api('trail_maps'), api('out_now'), api('out_now_communities'), api('outings_7d')])
   if (!maps.length) return shell('out-now', `<h1>Out now</h1><p class="hint">There is no uploaded map yet.</p>`)
   if (!mapProtocol) { mapProtocol = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', mapProtocol.tile) }
   const cur = firstC.find((c) => c.community_id === communityId) || [...firstC].sort((a, b) => b.out - a.out)[0]
@@ -986,11 +986,20 @@ async function viewOutNow(communityId) {
       ${none.length ? `<div class="arow"><b>Nobody out</b><small>${none.map((c) => esc(c.name)).join(', ')}</small></div>` : ''}
       <p class="muted">Updated ${t}. Refreshes every 30 seconds.</p>`
   }
+  // wf-69: every community in one table under the map: members, out now (refreshes with the list), outings in the last 7 days (loaded once).
+  // An outing is every press of Out, even for a minute, so a quick test still shows after it ends. Counts only.
+  const table = (cs) => {
+    const now = Object.fromEntries(cs.map((c) => [c.community_id, c.out]))
+    const rows = [...week].sort((a, b) => b.members - a.members || a.name.localeCompare(b.name))
+    return `<h2 style="margin-top:22px">Every community</h2><table><tr><th>Community</th><th>Members</th><th>Out now</th><th>Outings, last 7 days</th></tr>
+      ${rows.map((c) => `<tr><td><a href="#/out-now/${c.community_id}"><b>${esc(c.name)}</b></a></td><td>${c.members}</td><td>${now[c.community_id] || 0}</td><td>${c.outings}</td></tr>`).join('')}</table>
+      <p class="hint">An outing is every time a member pressed Out, even for a minute, counted in their own community. Today included.</p>`
+  }
   const onmap = (pts) => `Map: <b>${esc(m.name)}</b>${cur?.out ? `, where ${esc(cur.name)} is` : ''}. Dots on it now, from any community: ${pts.filter(inside).length}.`
   const fc = (pts) => ({ type: 'FeatureCollection', features: pts.filter((p) => p.lat != null).map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) })
   shell('out-now', `<h1>Out now</h1><p class="hint">Members out on the trails right now, counted in their own community. On the map they are anonymous dots: no names, the same view a member has from home. Members who hide their location are counted, with no dot.</p>
     <p id="onmap" class="muted" style="margin:0 0 10px">${onmap(first)}</p>
-    <div class="ta"><div id="taside">${side(firstC)}</div><div id="tamap"></div></div>`)
+    <div class="ta"><div id="taside">${side(firstC)}</div><div id="tamap"></div></div><div id="taweek">${table(firstC)}</div>`)
   const map = (outMap = new maplibregl.Map({ container: 'tamap', style: TRAIL_STYLE(url), center: hdr ? [(hdr.minLon + hdr.maxLon) / 2, (hdr.minLat + hdr.maxLat) / 2] : [22.46, -33.96], zoom: 10, attributionControl: { compact: true } }))
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
   map.on('load', () => {
@@ -1004,7 +1013,7 @@ async function viewOutNow(communityId) {
     if (outMap !== map || !document.getElementById('tamap') || !location.hash.startsWith('#/out-now')) { if (outMap === map) { map.remove(); outMap = null } return }
     try {
       const [{ data: pts }, { data: cs }] = await Promise.all([api('out_now'), api('out_now_communities')])
-      map.getSource('out')?.setData(fc(pts)); $('#taside').innerHTML = side(cs)
+      map.getSource('out')?.setData(fc(pts)); $('#taside').innerHTML = side(cs); $('#taweek').innerHTML = table(cs)
       $('#onmap').innerHTML = onmap(pts)
     } catch { /* try again next time */ }
     outTimer = setTimeout(tick, 30000)
