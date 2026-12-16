@@ -51,7 +51,40 @@ input[type=text], input[type=email], input[type=search], select, textarea { widt
 .secret { font-family:ui-monospace,Menlo,monospace; background:var(--wash); border-radius:8px; padding:6px 10px; word-break:break-all; display:inline-block; }
 .qr { background:#fff; border:1.5px solid var(--line); border-radius:12px; padding:10px; display:inline-block; }
 .qr img { display:block; width:180px; height:180px; }
-@media (max-width: 760px) { .layout { flex-direction:column; } nav { width:auto; flex-direction:row; flex-wrap:wrap; } nav .who { margin:0 0 0 auto; } main { padding:20px 16px; } table { display:block; overflow-x:auto; } }
+nav .bar .menu { display:none; }
+nav .bar > div { display:flex; flex-direction:column; gap:2px; }
+nav .links { display:flex; flex-direction:column; gap:2px; flex:1; }   /* wf-71: same look as before on a laptop */
+/* wf-71: the console on a phone. Menu in a top bar, tables as cards, nothing wider than the screen, buttons big enough to tap. */
+@media (max-width: 760px) {
+  .layout { display:block; }
+  nav { width:auto; padding:10px 14px; position:sticky; top:0; z-index:5; }
+  nav .bar { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  nav .brand { font-size:18px; padding:0; } nav .sub { padding:0; }
+  nav .bar .menu { display:flex; align-items:center; gap:6px; background:var(--forest-2); color:var(--cream); border:0; border-radius:10px; padding:10px 14px; font-weight:700; cursor:pointer; }
+  nav .links { display:none; }
+  nav.open .links { display:flex; flex-direction:column; gap:2px; margin-top:10px; max-height:calc(100vh - 80px); overflow-y:auto; }
+  nav .links a { padding:12px 10px; }
+  nav .who { margin:8px 0 0; }
+  main { padding:18px 14px 50px; max-width:100%; }
+  h1 { font-size:24px; overflow-wrap:anywhere; }
+  .btn { min-height:44px; }
+  .btn.small { min-height:40px; padding:6px 12px; }
+  input[type=text], input[type=email], input[type=search], select, textarea { max-width:100%; font-size:16px; }
+  table, table tbody, table tr, table td { display:block; width:100%; }
+  table tr:first-child:has(th) { display:none; }
+  table tr { padding:10px 14px; border-bottom:1px solid var(--line); }
+  table tr.pair { border-bottom:0; padding-bottom:0; }
+  table td { border:0; padding:3px 0; overflow-wrap:anywhere; }
+  table td[data-label]:not([data-label=""]) { display:flow-root; padding-left:118px; }
+  table td[data-label]:not([data-label=""])::before { content:attr(data-label); float:left; margin:3px 0 0 -118px; width:108px; overflow-wrap:normal; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--moss); }
+  table td:first-child { padding-left:0 !important; }
+  table td:first-child::before { display:none !important; }
+  table td:first-child { font-size:17px; }
+  table td:empty { display:none; }
+  #modal { align-items:flex-end; padding:0; }
+  #modal .box { border-radius:16px 16px 0 0; max-height:90vh; overflow-y:auto; }
+  .panel[style*="grid-template-columns"] { grid-template-columns:1fr !important; }
+}
 
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:10px 0 22px}
 .tiles.three{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}

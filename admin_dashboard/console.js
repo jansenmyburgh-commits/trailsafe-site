@@ -168,13 +168,26 @@ async function refreshCounts() {
 const NAV = [['communities', 'Communities'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
   const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
-  $('#app').innerHTML = `<div class="layout"><nav><div class="brand">TrailSafe</div><div class="sub">Owner console</div>
-    ${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}">${l}${badge(k)}</a>`).join('')}
-    <div class="who">${esc(me)}<br><button id="signout">Sign out</button></div></nav><main>${inner}</main></div>`
+  // wf-71: on a phone the menu folds into a top bar (the page's name and a Menu button with the total of the red counts)
+  const total = counts.requests + counts.feedback + counts.problems + counts.matches, here = (NAV.find(([k]) => k === active) || [, ''])[1]
+  $('#app').innerHTML = `<div class="layout"><nav><div class="bar"><div><div class="brand">TrailSafe</div><div class="sub">Owner console</div></div>
+    <button id="menu" class="menu" aria-expanded="false">${esc(here) || 'Menu'}${total ? ` <span class="count">${total}</span>` : ''} <span aria-hidden="true">▾</span></button></div>
+    <div class="links">${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}">${l}${badge(k)}</a>`).join('')}
+    <div class="who">${esc(me)}<br><button id="signout">Sign out</button></div></div></nav><main>${inner}</main></div>`
   $('#signout').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); showEmailStep() }
+  $('#menu').onclick = () => { const n = $('nav'); n.classList.toggle('open'); $('#menu').setAttribute('aria-expanded', n.classList.contains('open')) }
 }
 async function guard(fn) { try { await fn() } catch (e) { if (['sign_in', 'two_step', 'touch_off'].includes(e.message)) return start(); toast(say(e)) } }
 
+// wf-71: on a phone each table row becomes a card, every cell with its column name in front (from the table's heading row)
+function labelCells(root = document) {
+  root.querySelectorAll('table').forEach((t) => {
+    const heads = [...(t.querySelector('tr') || { children: [] }).children].filter((c) => c.tagName === 'TH').map((c) => c.textContent.trim())
+    if (!heads.length) return
+    t.querySelectorAll('tr').forEach((tr) => { let i = 0; [...tr.children].forEach((td) => { if (td.tagName === 'TD' && td.colSpan === 1 && heads[i]) td.dataset.label = heads[i]; i += td.colSpan || 1 }) })
+  })
+}
+new MutationObserver(() => labelCells()).observe(document.getElementById('app'), { childList: true, subtree: true })
 window.addEventListener('hashchange', () => me && route())
 function route() {
   const h = location.hash.replace(/^#\/?/, '')
