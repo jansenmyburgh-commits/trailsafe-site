@@ -162,7 +162,7 @@ async function start() {
 async function refreshCounts() {
   try {
     const [r, f, pr, am] = await Promise.all([api('group_requests'), api('feedback'), api('problems'), api('admin_matches')])
-    counts = { requests: r.data.filter((x) => x.status === 'new').length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
+    counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
   } catch { /* the counts are a nicety */ }
 }
 const NAV = [['communities', 'Communities'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
@@ -782,20 +782,24 @@ const pill = (s) => `<span class="pill ${s}">${s === 'new' ? 'New' : s === 'read
 // The server's request (migration 066) in the shape these views use; requests from before wf-70 have no `via` and pass through.
 const norm = (r) => !r.via ? r : ({ ...r, proof_path: true,
   live_how: r.done_how === 'live_vouches' ? 'vouches' : r.done_how === 'approved' ? 'you' : r.done_how === 'member' ? 'member' : null,
-  checked: !!r.checked_at, status: r.done_how === 'declined' ? 'declined' : r.status,
+  checked: !!r.checked_at, status: r.done_how === 'declined' ? 'declined' : r.done_how === 'withdrawn' ? 'withdrawn' : r.status,
   area_name: r.area_typed ? null : (r.region_name || r.where_text), area_typed: r.area_typed ? r.where_text : null,
   vouches: r.vouchers || [], moved_from: r.via === 'member' ? (r.from_name || 'their old group') : null,
   asked_group: r.vouch_name, asked_members: r.vouch_members, proof_link: r.link })
-const reqState = (r) => r.live_how === 'member' ? (r.checked ? '<span class="pill done">Live</span> <span class="muted">member, checked</span>' : '<span class="pill new">Live</span> <span class="muted">member, to check</span>')
-  : r.live_how ? `<span class="pill done">Live</span> <span class="muted">${r.live_how === 'vouches' ? 'on its own' : 'by you'}</span>`
+// wf-70b: the red number on Group requests counts what needs you: unread, Needs you, or a live group still to check
+const needsYou = (raw) => { const r = norm(raw); return r.status === 'new' || (!!raw.via && (r.live_how ? r.live_how !== 'you' && !r.checked : r.status !== 'declined' && r.status !== 'withdrawn' && (!r.area_name || !!r.concerns || !r.asked_group || r.vouches.length >= 3))) }
+const reqState = (r) => r.live_how === 'you' ? '<span class="pill done">Live</span> <span class="muted">by you</span>'
+  : r.live_how ? `<span class="pill ${r.checked ? 'done' : 'new'}">Live</span> <span class="muted">${r.live_how === 'member' ? 'member' : 'on its own'}, ${r.checked ? 'checked' : 'to check'}</span>`   // wf-70b: every group you didn't approve yourself
   : r.status === 'declined' ? '<span class="pill">Declined</span>'
+  : r.status === 'withdrawn' ? '<span class="pill">Withdrawn</span>'
   : r.proof_path ? (!r.area_name ? '<span class="pill new">Needs you</span> <span class="muted">new area</span>'
     : r.concerns ? '<span class="pill new">Needs you</span> <span class="muted">concern raised</span>'
     : !r.asked_group ? '<span class="pill new">Needs you</span> <span class="muted">TrailSafe to check</span>'
+    : r.vouches.length >= 3 ? '<span class="pill new">Needs you</span> <span class="muted">3 vouches, name now taken</span>'   // wf-70b: the name went live meanwhile
     : `<span class="pill">Waiting</span> <span class="muted">${r.vouches.length} of 3 vouches</span>`)
   : pill(r.status)
 async function viewRequests() {
-  const data = (await api('group_requests')).data.map(norm); counts.requests = data.filter((x) => x.status === 'new').length
+  const all = (await api('group_requests')).data; counts.requests = all.filter(needsYou).length; const data = all.map(norm)
   shell('requests', `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>Group requests</h1><p class="hint">People starting a new group. When 3 members of the group they chose vouch for the person, the group goes live on its own. Groups started by members go live straight away. You can approve any request yourself, at any time: check the screenshots within 2 days when nobody has vouched, and the ones marked “to check”.</p></div><a class="btn go" href="#/group-ready" style="text-decoration:none">Tell people a group is ready</a></div>
     <table><tr><th>When</th><th>From</th><th>Group</th><th>Area</th><th>Asked to vouch</th><th>Status</th></tr>
     ${data.map((r) => `<tr class="click" data-id="${r.id}"><td>${when(r.created_at)}</td><td>${esc(r.asker_name || 'A former member')}</td><td><b>${esc(r.group_name)}</b></td><td>${r.proof_path ? (r.area_name ? esc(r.area_name) : `<span class="red">Typed: ${esc(r.area_typed)}</span>`) : esc(r.where_text)}</td><td>${r.moved_from ? `<span class="muted">Member of</span> ${esc(r.moved_from)}` : r.proof_path ? (r.asked_group ? esc(r.asked_group) : '<span class="muted">TrailSafe</span>') : '<span class="muted">Before wf-70</span>'}</td><td>${reqState(r)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No requests yet.</td></tr>'}</table>`)
@@ -895,9 +899,10 @@ function viewOldRequest(r) {
 async function viewRequest(id) {
   const [{ data }, { data: regions }] = await Promise.all([api('group_requests'), api('regions')]); const raw = data.find((x) => x.id === id)
   if (!raw) return toast('Unknown request.')
-  if (raw.status === 'new') { await api('set_group_request_status', { id, status: 'read' }); raw.status = 'read'; counts.requests = Math.max(0, counts.requests - 1) }
+  if (raw.status === 'new') { await api('set_group_request_status', { id, status: 'read' }); raw.status = 'read'; if (!needsYou(raw)) counts.requests = Math.max(0, counts.requests - 1) }
   if (!raw.via) return viewOldRequest(raw)
-  const r = norm(raw), open = !r.live_how && r.status !== 'declined'
+  const r = norm(raw), open = !r.live_how && r.status !== 'declined' && r.status !== 'withdrawn'
+  const taken = open && !!r.area_name && !r.concerns && !!r.asked_group && r.vouches.length >= 3   // wf-70b: the name went live meanwhile
   const first = String(r.asker_name || 'them').split(' ')[0]
   const wa = r.asker_mobile ? `<a class="btn" target="_blank" rel="noopener" style="text-decoration:none" href="${esc(waLink(r.asker_mobile, `Hi ${first}, this is Jansen from TrailSafe, about your request to start ${r.group_name}. `))}">WhatsApp ${esc(first)}</a>` : ''
   const vouches = r.vouches.length ? `<table><tr><th>Vouched by</th><th>When</th></tr>${r.vouches.map((v) => `<tr><td>${esc(v.name)}</td><td>${when(v.at)}</td></tr>`).join('')}</table>` : '<p class="muted">Nobody yet.</p>'
@@ -910,8 +915,9 @@ async function viewRequest(id) {
         <label>Link to the group’s page</label><p>${r.proof_link ? `<a href="${esc(r.proof_link)}" target="_blank" rel="noopener">${esc(r.proof_link)}</a>` : '<span class="muted">None given</span>'}</p>
         ${r.moved_from ? `<label>Started by a member</label><p>Already vouched into <b>${esc(r.moved_from)}</b>, so the group went live straight away and ${esc(first)} moved to it.</p>` : `<label>Asked to vouch</label><p>${r.asked_group ? `Members of <b>${esc(r.asked_group)}</b> (${r.asked_members} members)` : '<span class="muted">Nobody: they asked TrailSafe to check</span>'}</p><label>Vouches (${r.vouches.length} of 3)</label>${vouches}${r.concerns ? `<p class="red" style="margin-top:8px">${r.concerns} concern${r.concerns === 1 ? '' : 's'} raised by members of ${esc(r.asked_group || '')}, so it waits for you. WhatsApp ${esc(first)} if you want to ask about it.</p>` : ''}`}
         ${r.moved_from ? `<p class="hint" style="margin-top:14px">Check the screenshots. If something is wrong, WhatsApp ${esc(first)}; a group can be removed in Communities, as today.${r.area_typed ? ` Its area was typed, so give it a map area in <a href="#/community/${r.community_id}">Communities</a>.` : ''}</p><div class="row" style="margin-top:14px">${r.checked ? `<span class="muted">Checked ${when(r.checked_at)}.</span>` : '<button class="btn go" id="ck">Mark checked</button>'}<span style="width:14px"></span>${wa}</div>`
-        : !open ? `<p class="hint" style="margin-top:14px">${r.status === 'declined' ? `Declined ${when(r.done_at)}.` : `Live since ${when(r.done_at)}. <a href="#/community/${r.community_id}">Open the group</a>.`}</p><div class="row" style="margin-top:14px">${wa}</div>` : `<p class="hint" style="margin-top:14px">Approving creates the group in this area and adds ${esc(first)} as its first member (not admin), with a “Your group is live” notification. ${r.area_name ? 'When the third vouch arrives, the same happens on its own.' : 'A typed area always waits for you, even after 3 vouches.'}</p>
-        <div class="row" style="margin-top:14px"><button class="btn go" id="ap">Approve and create group</button><button class="btn" id="dc">Decline</button><span style="width:14px"></span>${wa}</div>`}</div>
+        : r.live_how === 'vouches' ? `<p class="hint" style="margin-top:14px">Went live on its own ${when(r.done_at)}, after 3 vouches. <a href="#/community/${r.community_id}">Open the group</a>. Check the screenshots. If something is wrong, WhatsApp ${esc(first)}; a group can be removed in Communities, as today.</p><div class="row" style="margin-top:14px">${r.checked ? `<span class="muted">Checked ${when(r.checked_at)}.</span>` : '<button class="btn go" id="ck">Mark checked</button>'}<span style="width:14px"></span>${wa}</div>`
+        : !open ? `<p class="hint" style="margin-top:14px">${r.status === 'declined' ? `Declined ${when(r.done_at)}.` : r.status === 'withdrawn' ? `Withdrawn by ${esc(first)} ${when(r.done_at)}. The screenshots are deleted.` : `Live since ${when(r.done_at)}. <a href="#/community/${r.community_id}">Open the group</a>.`}</p><div class="row" style="margin-top:14px">${wa}</div>` : `<p class="hint" style="margin-top:14px">${taken ? `<b>3 members vouched, but a group with this name went live meanwhile</b>, so this request can’t go live. WhatsApp ${esc(first)} about it, then decline.` : `Approving creates the group in this area and adds ${esc(first)} as its first member (not admin), with a “Your group is live” notification. ${r.area_name ? 'When the third vouch arrives, the same happens on its own.' : 'A typed area always waits for you, even after 3 vouches.'}`}</p>
+        <div class="row" style="margin-top:14px">${taken ? '' : '<button class="btn go" id="ap">Approve and create group</button>'}<button class="btn" id="dc">Decline</button><span style="width:14px"></span>${wa}</div>`}</div>
       <div><label>Screenshots</label>${(r.screenshots || []).length ? `<div style="display:flex;gap:6px">${r.screenshots.map((p, n) => `<a id="sh${n}" target="_blank" rel="noopener"><img class="shot" alt="Screenshot ${n + 1}" style="width:86px;min-height:60px;background:#EFEBE0"></a>`).join('')}</div><p class="muted" style="font-size:13px">1. The group · 2. Them in it · 3. Their WhatsApp number. Click to enlarge.</p><p style="font-size:14px;margin-top:6px">Number on 3 should be <b>${esc(localMobile(r.verified_mobile || r.asker_mobile))}</b>${r.verified_mobile ? ' (verified)' : ''}.</p><p class="muted" style="font-size:13px">Deleted 30 days after you decide.</p>` : '<p class="muted">Deleted (30 days after the decision).</p>'}</div>
     </div>`)
   ;(r.screenshots || []).forEach((p, n) => guard(async () => {
