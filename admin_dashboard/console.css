@@ -125,3 +125,15 @@ tr.pair td { border-bottom:0; padding-bottom:4px; }
 .codebox span { font-family:"Young Serif",Georgia,serif; font-size:28px; letter-spacing:.12em; }
 .note { background:#fff; border:1.5px solid var(--line); border-radius:12px; padding:10px 12px; margin:10px 0; font-size:15px; }
 span.ok{color:#2E7D32;font-weight:700}
+/* wf-77: growth */
+.trend{display:inline-block;white-space:nowrap;border-radius:10px;padding:1px 9px;font:700 13px/1.5 "Figtree",system-ui,sans-serif;background:var(--wash);color:var(--ink)}
+.trend.up{background:#DCEBD9;color:#1f6b3f}.trend.down{background:var(--clay-soft);color:var(--clay)}.trend.few{background:none;color:var(--muted);font-weight:400;padding-left:0}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.chart{margin-top:0}
+.bars{display:flex;gap:2px;align-items:flex-end;margin-top:12px}
+.bars .col{flex:1;gap:0;line-height:1.45;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.bars span{font-weight:700;font-size:14px}
+.bars i{display:block;width:min(40px,78%);min-height:2px;background:var(--forest-2);border-radius:4px 4px 0 0}
+.bars i.part{background:var(--sage)}
+.bars small{display:block;width:100%;border-top:1.5px solid var(--line);margin-top:0;padding-top:4px;color:var(--muted);font-size:12px;text-align:center;white-space:nowrap}
+@media (max-width:760px){.charts{grid-template-columns:1fr}}

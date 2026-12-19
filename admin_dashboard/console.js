@@ -165,7 +165,7 @@ async function refreshCounts() {
     counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
   } catch { /* the counts are a nicety */ }
 }
-const NAV = [['communities', 'Communities'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
+const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
   const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
   // wf-71: on a phone the menu folds into a top bar (the page's name and a Menu button with the total of the red counts)
@@ -210,6 +210,7 @@ function route() {
     if (p === 'report') return viewReport(a)
     if (p === 'problems') return viewProblems()
     if (p === 'alerts') return viewAlerts()
+    if (p === 'growth') return viewGrowth()
     if (p === 'health') return viewHealth()
     if (p === 'audit') return viewAudit()
     if (p === 'trail-areas') return viewTrailAreas(a)
@@ -244,6 +245,36 @@ async function viewHealth() {
     ${tile(null, pilot.approvals, 'Approvals', 'People now in a community.')}
     ${tile(null, pilot.median_approval_s == null ? '—' : dur(pilot.median_approval_s), 'Median time to approve', 'From asking to being approved.')}</div>
     <p class="hint">Green means fine; red means look now, with one line saying why. No locations, ever.</p>`)
+}
+
+// ---- wf-77: is TrailSafe growing? Totals per week (Monday to Sunday), no names. The last full week is compared with the one before it. ----
+const TREND = { up: ['Growing', '▲'], flat: ['Steady', '▬'], down: ['Declining', '▼'], few: ['Too few to say', ''] }
+const trendOf = (now, before) => (now == null || before == null || Math.max(now, before) < 10 ? 'few' : now > before * 1.1 ? 'up' : now < before * 0.9 ? 'down' : 'flat')
+const trendPill = (k) => `<span class="trend ${k}">${TREND[k][1]} ${TREND[k][0]}</span>`
+const weekName = (w) => new Date(w + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+async function viewGrowth() {
+  const { data: g } = await api('growth')
+  const weeks = g.weeks.slice(-12), full = weeks.slice(0, -1), last = full.at(-1) || {}, prev = full.at(-2) || {}
+  const tr = (k) => trendOf(last[k], prev[k])
+  const CHARTS = [['people_out', 'People who went out'], ['new_members', 'New members'], ['outings', 'Outings'], ['hours', 'Hours on the trail']]
+  const ROWS = [...CHARTS, ['trail_reports', 'Trail reports'], ['alerts', 'Alerts sent'], ['vouches', 'Vouches given'], ['mobiles', 'Mobile numbers verified'], ['vouch_links', 'Vouch links shared'], ['groups', 'New groups asked for'], ['messages', 'Messages read'], ['feedback', 'Bug reports and ideas']]
+  const chart = ([k, name]) => {
+    const top = Math.max(1, ...weeks.map((w) => w[k] || 0))
+    return `<div class="panel chart"><div class="row" style="justify-content:space-between"><b>${name}</b>${trendPill(tr(k))}</div>
+      <div class="bars" role="img" aria-label="${name} per week: ${weeks.map((w) => `${weekName(w.week)} ${w[k] ?? 'not counted'}`).join(', ')}">${weeks.map((w, i) => `<div class="col" title="${weekName(w.week)}${i === weeks.length - 1 ? ', so far' : ''}: ${w[k] ?? 'not counted'}"><span>${w[k] ?? ''}</span><i class="${i === weeks.length - 1 ? 'part' : ''}" style="height:${Math.round(((w[k] || 0) / top) * 110)}px"></i><small>${i === weeks.length - 1 ? 'This week' : weekName(w.week)}</small></div>`).join('')}</div></div>`
+  }
+  const cols = weeks.slice(-5)
+  const verdict = { up: 'TrailSafe is growing', flat: 'TrailSafe is steady', down: 'TrailSafe is declining', few: 'Too early to say' }[tr('people_out')]
+  shell('growth', `<h1>Growth</h1>
+    <div class="panel"><h2 style="margin:0">${verdict}</h2><p style="margin:6px 0 0">${last.people_out ?? 0} people went out on the trails last week, ${prev.people_out ?? 0} the week before. This week so far: <b>${weeks.at(-1).people_out ?? 0}</b>.</p></div>
+    <div class="tiles three" style="margin-top:14px"><div class="tile"><div class="big">${g.members}</div><div class="lab">Members</div><div class="line">In ${g.communities} communities.</div></div>
+      <div class="tile"><div class="big">${g.opened_7d}</div><div class="lab">Phones that opened the app</div><div class="line">In the last 7 days, of ${g.phones}.</div></div>
+      <div class="tile"><div class="big">${g.members ? Math.round((100 * (last.people_out || 0)) / g.members) : 0}%</div><div class="lab">Of members went out last week</div><div class="line">${last.people_out ?? 0} of ${g.members}.</div></div></div>
+    <div class="charts">${CHARTS.map(chart).join('')}</div>
+    <h2>What people use</h2>
+    <table><tr><th>Per week</th>${cols.map((w, i) => `<th>${i === cols.length - 1 ? 'This week' : weekName(w.week)}</th>`).join('')}<th>Trend</th></tr>
+    ${ROWS.map(([k, name]) => `<tr><td><b>${name}</b></td>${cols.map((w) => `<td>${w[k] ?? '<span class="muted">–</span>'}</td>`).join('')}<td>${trendPill(tr(k))}</td></tr>`).join('')}</table>
+    <p class="hint">Totals only, no names. Test groups are left out. A week runs from Monday to Sunday and is named by its Monday. Trend compares last week with the week before: more than 10% up is Growing, more than 10% down is Declining. Under 10 a week is too few to say.</p>`)
 }
 
 // ---- J / K: the alert log across every community (last 7 days) ----
