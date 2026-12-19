@@ -210,7 +210,7 @@ function route() {
     if (p === 'report') return viewReport(a)
     if (p === 'problems') return viewProblems()
     if (p === 'alerts') return viewAlerts()
-    if (p === 'growth') return viewGrowth()
+    if (p === 'growth') return viewGrowth(q.get('v'))
     if (p === 'health') return viewHealth()
     if (p === 'audit') return viewAudit()
     if (p === 'trail-areas') return viewTrailAreas(a)
@@ -247,34 +247,48 @@ async function viewHealth() {
     <p class="hint">Green means fine; red means look now, with one line saying why. No locations, ever.</p>`)
 }
 
-// ---- wf-77: is TrailSafe growing? Totals per week (Monday to Sunday), no names. The last full week is compared with the one before it. ----
-const TREND = { up: ['Growing', '▲'], flat: ['Steady', '▬'], down: ['Declining', '▼'], few: ['Too few to say', ''] }
+// ---- wf-77: is TrailSafe growing? Totals, no names. One switch (days, weeks, months) for the whole page, four periods each. ----
+// The trend compares the last full period with the one before it; not for days, where one quiet or busy day says little.
+const TREND = { up: ['Growing', '▲'], flat: ['Steady', '▬'], down: ['Declining', '▼'], few: ['Too few to say', ''], early: ['Too early to say', ''] }
 const trendOf = (now, before) => (now == null || before == null || Math.max(now, before) < 10 ? 'few' : now > before * 1.1 ? 'up' : now < before * 0.9 ? 'down' : 'flat')
 const trendPill = (k) => `<span class="trend ${k}">${TREND[k][1]} ${TREND[k][0]}</span>`
-const weekName = (w) => new Date(w + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-async function viewGrowth() {
+const GROWTH_VIEWS = { days: 'Days', weeks: 'Weeks', months: 'Months' }
+// oldest first, as the server sends them: [3 ago, 2 ago, last, this]
+const periodNames = (v, list) => {
+  const name = (iso, o) => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', o)
+  return v === 'days' ? [...list.slice(0, 2).map((p) => name(p.start, { weekday: 'long' })), 'Yesterday', 'Today']
+    : v === 'months' ? [...list.slice(0, 2).map((p) => name(p.start, { month: 'long' })), 'Last month', 'This month'] : ['3 weeks ago', '2 weeks ago', 'Last week', 'This week']
+}
+async function viewGrowth(view) {
+  const v = GROWTH_VIEWS[view] ? view : 'weeks'
   const { data: g } = await api('growth')
-  const weeks = g.weeks.slice(-12), full = weeks.slice(0, -1), last = full.at(-1) || {}, prev = full.at(-2) || {}
-  const tr = (k) => trendOf(last[k], prev[k])
+  const list = g[v], names = periodNames(v, list), [, before, last, now] = list
+  const tr = (k) => (before.partial || last.partial ? 'early' : trendOf(last[k], before[k]))
+  const pill = (k) => (v === 'days' ? '' : trendPill(tr(k)))
   const CHARTS = [['people_out', 'People who went out'], ['new_members', 'New members'], ['outings', 'Outings'], ['hours', 'Hours on the trail']]
   const ROWS = [...CHARTS, ['trail_reports', 'Trail reports'], ['alerts', 'Alerts sent'], ['vouches', 'Vouches given'], ['mobiles', 'Mobile numbers verified'], ['vouch_links', 'Vouch links shared'], ['groups', 'New groups asked for'], ['messages', 'Messages read'], ['feedback', 'Bug reports and ideas']]
   const chart = ([k, name]) => {
-    const top = Math.max(1, ...weeks.map((w) => w[k] || 0))
-    return `<div class="panel chart"><div class="row" style="justify-content:space-between"><b>${name}</b>${trendPill(tr(k))}</div>
-      <div class="bars" role="img" aria-label="${name} per week: ${weeks.map((w) => `${weekName(w.week)} ${w[k] ?? 'not counted'}`).join(', ')}">${weeks.map((w, i) => `<div class="col" title="${weekName(w.week)}${i === weeks.length - 1 ? ', so far' : ''}: ${w[k] ?? 'not counted'}"><span>${w[k] ?? ''}</span><i class="${i === weeks.length - 1 ? 'part' : ''}" style="height:${Math.round(((w[k] || 0) / top) * 110)}px"></i><small>${i === weeks.length - 1 ? 'This week' : weekName(w.week)}</small></div>`).join('')}</div></div>`
+    const top = Math.max(1, ...list.map((p) => p[k] || 0)), none = list.every((p) => p[k] == null)
+    return `<div class="panel chart"><div class="row" style="justify-content:space-between"><b>${name}</b>${none ? '' : pill(k)}</div>
+      ${none ? '<p class="hint" style="margin-top:14px">Counting per day and per month starts when this page goes live.</p>'
+        : `<div class="bars" role="img" aria-label="${name}: ${list.map((p, i) => `${names[i]} ${p[k] ?? 'not counted'}`).join(', ')}">${list.map((p, i) => `<div class="col" title="${names[i]}: ${p[k] ?? 'not counted'}"><span>${p[k] ?? '–'}</span><i class="${i === 3 ? 'part' : ''}" style="${p[k] == null ? 'visibility:hidden;' : ''}height:${Math.round(((p[k] || 0) / top) * 110)}px"></i><small>${names[i]}</small></div>`).join('')}</div>`}</div>`
   }
-  const cols = weeks.slice(-5)
-  const verdict = { up: 'TrailSafe is growing', flat: 'TrailSafe is steady', down: 'TrailSafe is declining', few: 'Too early to say' }[tr('people_out')]
-  shell('growth', `<h1>Growth</h1>
-    <div class="panel"><h2 style="margin:0">${verdict}</h2><p style="margin:6px 0 0">${last.people_out ?? 0} people went out on the trails last week, ${prev.people_out ?? 0} the week before. This week so far: <b>${weeks.at(-1).people_out ?? 0}</b>.</p></div>
-    <div class="tiles three" style="margin-top:14px"><div class="tile"><div class="big">${g.members}</div><div class="lab">Members</div><div class="line">In ${g.communities} communities.</div></div>
-      <div class="tile"><div class="big">${g.opened_7d}</div><div class="lab">Phones that opened the app</div><div class="line">In the last 7 days, of ${g.phones}.</div></div>
-      <div class="tile"><div class="big">${g.members ? Math.round((100 * (last.people_out || 0)) / g.members) : 0}%</div><div class="lab">Of members went out last week</div><div class="line">${last.people_out ?? 0} of ${g.members}.</div></div></div>
-    <div class="charts">${CHARTS.map(chart).join('')}</div>
+  const k = last.people_out == null ? 'outings' : 'people_out', noun = (n) => (k === 'outings' ? `${n ?? 0} ${n === 1 ? 'outing' : 'outings'}` : `${n ?? 0} ${n === 1 ? 'person' : 'people'} went out`)
+  const title = v === 'days' ? `${noun(now[k])} so far today` : { up: 'TrailSafe is growing', flat: 'TrailSafe is steady', down: 'TrailSafe is declining', few: 'Too few outings to say', early: 'Too early to say' }[tr(k)]
+  const line = v === 'days' ? `${noun(last[k])} yesterday, ${before[k] ?? 0} on ${names[1]}.`
+    : `${noun(last[k])} ${names[2].toLowerCase()}${before[k] == null ? '' : `, ${before[k]} ${v === 'weeks' ? 'the week before' : `in ${names[1]}`}`}. ${names[3]} so far: <b>${now[k] ?? 0}</b>.`
+  const week = g.weeks[2].people_out ?? 0
+  shell('growth', `<div class="row" style="justify-content:space-between"><h1>Growth</h1><div class="seg" role="group" aria-label="Show by">${Object.entries(GROWTH_VIEWS).map(([key, l]) => `<a href="#/growth?v=${key}" class="${key === v ? 'on' : ''}" ${key === v ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div></div>
+    <div class="panel"><h2 style="margin:0">${title}</h2><p style="margin:6px 0 0">${line}</p></div>
+    <div class="charts" style="margin-top:14px">${CHARTS.map(chart).join('')}</div>
     <h2>What people use</h2>
-    <table><tr><th>Per week</th>${cols.map((w, i) => `<th>${i === cols.length - 1 ? 'This week' : weekName(w.week)}</th>`).join('')}<th>Trend</th></tr>
-    ${ROWS.map(([k, name]) => `<tr><td><b>${name}</b></td>${cols.map((w) => `<td>${w[k] ?? '<span class="muted">–</span>'}</td>`).join('')}<td>${trendPill(tr(k))}</td></tr>`).join('')}</table>
-    <p class="hint">Totals only, no names. Test groups are left out. A week runs from Monday to Sunday and is named by its Monday. Trend compares last week with the week before: more than 10% up is Growing, more than 10% down is Declining. Under 10 a week is too few to say.</p>`)
+    <table><tr><th></th>${names.map((n) => `<th>${n}</th>`).join('')}${v === 'days' ? '' : '<th>Trend</th>'}</tr>
+    ${ROWS.map(([key, name]) => `<tr><td><b>${name}</b></td>${list.map((p) => `<td>${p[key] ?? '<span class="muted">–</span>'}</td>`).join('')}${v === 'days' ? '' : `<td>${pill(key)}</td>`}</tr>`).join('')}</table>
+    <h2>Right now</h2>
+    <div class="tiles three"><div class="tile"><div class="big">${g.members}</div><div class="lab">Members</div><div class="line">In ${g.communities} communities.</div></div>
+      <div class="tile"><div class="big">${g.opened_7d}</div><div class="lab">Phones that opened the app</div><div class="line">In the last 7 days, of ${g.phones}.</div></div>
+      <div class="tile"><div class="big">${g.members ? Math.round((100 * week) / g.members) : 0}%</div><div class="lab">Of members went out last week</div><div class="line">${week} of ${g.members}.</div></div></div>
+    <p class="hint">Totals only, no names. Test groups are left out. ${v === 'days' ? 'Days have no trend: one quiet or busy day says little.' : `Trend compares last ${v === 'weeks' ? 'week' : 'month'} with the ${v === 'weeks' ? 'week' : 'month'} before: more than 10% up is Growing, more than 10% down is Declining. Under 10 is too few to say.`}${v === 'weeks' ? ' A week starts on Monday.' : v === 'months' ? ' TrailSafe launched on 24 November.' : ''}</p>`)
 }
 
 // ---- J / K: the alert log across every community (last 7 days) ----
