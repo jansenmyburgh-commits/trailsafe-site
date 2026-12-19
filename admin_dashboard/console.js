@@ -165,7 +165,7 @@ async function refreshCounts() {
     counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
   } catch { /* the counts are a nicety */ }
 }
-const NAV = [['communities', 'Communities'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
+const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
   const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
   // wf-71: on a phone the menu folds into a top bar (the page's name and a Menu button with the total of the red counts)
@@ -210,6 +210,7 @@ function route() {
     if (p === 'report') return viewReport(a)
     if (p === 'problems') return viewProblems()
     if (p === 'alerts') return viewAlerts()
+    if (p === 'growth') return viewGrowth(q.get('v'))
     if (p === 'health') return viewHealth()
     if (p === 'audit') return viewAudit()
     if (p === 'trail-areas') return viewTrailAreas(a)
@@ -244,6 +245,50 @@ async function viewHealth() {
     ${tile(null, pilot.approvals, 'Approvals', 'People now in a community.')}
     ${tile(null, pilot.median_approval_s == null ? '—' : dur(pilot.median_approval_s), 'Median time to approve', 'From asking to being approved.')}</div>
     <p class="hint">Green means fine; red means look now, with one line saying why. No locations, ever.</p>`)
+}
+
+// ---- wf-77: is TrailSafe growing? Totals, no names. One switch (days, weeks, months) for the whole page, four periods each. ----
+// The trend compares the last full period with the one before it; not for days, where one quiet or busy day says little.
+const TREND = { up: ['Growing', '▲'], flat: ['Steady', '▬'], down: ['Declining', '▼'], few: ['Too few to say', ''], early: ['Too early to say', ''] }
+const trendOf = (now, before) => (now == null || before == null ? 'early' : Math.max(now, before) < 10 ? 'few' : now > before * 1.1 ? 'up' : now < before * 0.9 ? 'down' : 'flat')
+const trendPill = (k) => `<span class="trend ${k}">${TREND[k][1]} ${TREND[k][0]}</span>`
+const GROWTH_VIEWS = { days: 'Days', weeks: 'Weeks', months: 'Months' }
+// oldest first, as the server sends them: [3 ago, 2 ago, last, this]
+const periodNames = (v, list) => {
+  const name = (iso, o) => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', o)
+  return v === 'days' ? [...list.slice(0, 2).map((p) => name(p.start, { weekday: 'long' })), 'Yesterday', 'Today']
+    : v === 'months' ? [...list.slice(0, 2).map((p) => name(p.start, { month: 'long' })), 'Last month', 'This month'] : ['3 weeks ago', '2 weeks ago', 'Last week', 'This week']
+}
+async function viewGrowth(view) {
+  const v = GROWTH_VIEWS[view] ? view : 'weeks'
+  const { data: g } = await api('growth')
+  const list = g[v], names = periodNames(v, list), [, before, last, now] = list
+  const tr = (k) => (before.partial || last.partial ? 'early' : trendOf(last[k], before[k]))
+  const pill = (k) => (v === 'days' ? '' : trendPill(tr(k)))
+  const CHARTS = [['people_out', 'People who went out'], ['new_members', 'New members'], ['outings', 'Outings'], ['hours', 'Hours on the trail']]
+  const ROWS = [...CHARTS, ['trail_reports', 'Trail reports'], ['alerts', 'Alerts sent'], ['vouches', 'Vouches given'], ['mobiles', 'Mobile numbers verified'], ['vouch_links', 'Vouch links shared'], ['groups', 'New groups asked for'], ['messages', 'Messages read'], ['feedback', 'Bug reports and ideas']]
+  const chart = ([k, name]) => {
+    const top = Math.max(1, ...list.map((p) => p[k] || 0)), none = list.every((p) => p[k] == null)
+    return `<div class="panel chart"><div class="row" style="justify-content:space-between"><b>${name}</b>${none ? '' : pill(k)}</div>
+      ${none ? '<p class="hint" style="margin-top:14px">' + (v === 'days' ? 'Counting per day starts on 20 December.' : 'Counting per month starts on 1 January.') + '</p>'
+        : `<div class="bars" role="img" aria-label="${name}: ${list.map((p, i) => `${names[i]} ${p[k] ?? 'not counted'}`).join(', ')}">${list.map((p, i) => `<div class="col" title="${names[i]}: ${p[k] ?? 'not counted'}"><span>${p[k] ?? '–'}</span><i class="${i === 3 ? 'part' : ''}" style="${p[k] == null ? 'visibility:hidden;' : ''}height:${Math.round(((p[k] || 0) / top) * 110)}px"></i><small>${names[i]}</small></div>`).join('')}</div>`}</div>`
+  }
+  const k = last.people_out == null ? 'outings' : 'people_out', noun = (n) => (k === 'outings' ? `${n ?? 0} ${n === 1 ? 'outing' : 'outings'}` : `${n ?? 0} ${n === 1 ? 'person' : 'people'} went out`)
+  const title = v === 'days' ? `${noun(now[k])} so far today` : { up: 'TrailSafe is growing', flat: 'TrailSafe is steady', down: 'TrailSafe is declining', few: 'Too few outings to say', early: 'Too early to say' }[tr(k)]
+  const line = v === 'days' ? `${noun(last[k])} yesterday${before[k] == null ? '' : `, ${before[k]} on ${names[1]}`}.`
+    : `${noun(last[k])} ${names[2].toLowerCase()}${before[k] == null ? '' : `, ${before[k]} ${v === 'weeks' ? 'the week before' : `in ${names[1]}`}`}. ${names[3]} so far: <b>${now[k] ?? 0}</b>.`
+  const week = g.weeks[2].people_out ?? 0
+  shell('growth', `<div class="row" style="justify-content:space-between"><h1>Growth</h1><div class="seg" role="group" aria-label="Show by">${Object.entries(GROWTH_VIEWS).map(([key, l]) => `<a href="#/growth?v=${key}" class="${key === v ? 'on' : ''}" ${key === v ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div></div>
+    <div class="panel"><h2 style="margin:0">${title}</h2><p style="margin:6px 0 0">${line}</p></div>
+    <div class="charts" style="margin-top:14px">${CHARTS.map(chart).join('')}</div>
+    <h2>What people use</h2>
+    <table><tr><th></th>${names.map((n) => `<th>${n}</th>`).join('')}${v === 'days' ? '' : '<th>Trend</th>'}</tr>
+    ${ROWS.map(([key, name]) => `<tr><td><b>${name}</b></td>${list.map((p) => `<td>${p[key] ?? '<span class="muted">–</span>'}</td>`).join('')}${v === 'days' ? '' : `<td>${pill(key)}</td>`}</tr>`).join('')}</table>
+    <h2>Right now</h2>
+    <div class="tiles three"><div class="tile"><div class="big">${g.members}</div><div class="lab">Members</div><div class="line">In ${g.communities} communities.</div></div>
+      <div class="tile"><div class="big">${g.opened_7d}</div><div class="lab">Phones that opened the app</div><div class="line">In the last 7 days, of ${g.phones}.</div></div>
+      <div class="tile"><div class="big">${g.members ? Math.round((100 * week) / g.members) : 0}%</div><div class="lab">Of members went out last week</div><div class="line">${week} of ${g.members}.</div></div></div>
+    <p class="hint">Totals only, no names. Test groups are left out. ${v === 'days' ? 'Days have no trend: one quiet or busy day says little.' : `Trend compares last ${v === 'weeks' ? 'week' : 'month'} with the ${v === 'weeks' ? 'week' : 'month'} before: more than 10% up is Growing, more than 10% down is Declining. Under 10 is too few to say.`}${v === 'weeks' ? ' A week starts on Monday.' : v === 'months' ? ' TrailSafe launched on 24 November.' : ''}</p>`)
 }
 
 // ---- J / K: the alert log across every community (last 7 days) ----
