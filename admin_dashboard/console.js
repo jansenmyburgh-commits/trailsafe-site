@@ -165,7 +165,7 @@ async function refreshCounts() {
     counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
   } catch { /* the counts are a nicety */ }
 }
-const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['touch-id', 'Touch ID']]
+const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['system-map', 'System map'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
   const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
   // wf-71: on a phone the menu folds into a top bar (the page's name and a Menu button with the total of the red counts)
@@ -220,10 +220,22 @@ function route() {
     if (p === 'messages' && a) return viewMessage(a)
     if (p === 'messages') return viewMessages()
     if (p === 'touch-id') return viewTouchId()
+    if (p === 'system-map') return viewSystemMap()
     return viewCommunities()
   })
 }
 
+
+// ---- System map (21 Dec 2026). The map's data is private: it comes from owner-api (migration 075), never from a file on this site.
+// map/ holds only the drawing code; it draws what this page hands it (window.__systemMap) and nothing when opened on its own.
+async function viewSystemMap() {
+  const { data } = await api('system_map')
+  if (!data) return shell('system-map', '<h1>System map</h1><p class="muted">No map stored yet.</p>')
+  window.__systemMap = data
+  shell('system-map', `<iframe src="map/?v=1" title="TrailSafe system map" style="display:block;width:100%;height:calc(100vh - 120px);min-height:520px;border:0;border-radius:12px"></iframe>
+    <p class="muted" style="margin-top:8px">Made ${esc(data.made?.date ?? '')} from app commit ${esc(data.made?.app_commit ?? '')}. Click a box for its files and issues; Esc clears.</p>`)
+  const m = document.querySelector('main'); if (m) m.style.maxWidth = 'none'
+}
 
 // ---- I: health and numbers (counts only; no locations, ever) ----
 const dur = (s) => (s == null ? '—' : s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`)

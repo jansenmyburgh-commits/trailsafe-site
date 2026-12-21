@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrailSafe system map</title>
+<style>
+:root{color-scheme:dark;--bg:#13241b;--panel:#1b3226;--box:#1e3a2c;--box2:#2b4c3a;--ink:#f5efe2;--muted:#b9c2ad;--line:#3d5a48;--sage:#c9d3b8;--amber:#f2a33a;--live:#5fc48a;--clay:#e08a63;--claybg:#5a2a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:var(--box);border-bottom:1px solid var(--line)}
+h1{font:400 22px/1.1 "Young Serif",Georgia,serif;margin:0}
+.sub{color:var(--muted);font-size:13px}
+nav{display:flex;gap:4px}
+nav button,.tool button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;min-height:40px}
+nav button[aria-selected=true]{background:var(--sage);color:#1f2420;border-color:var(--sage);font-weight:600}
+.count{display:inline-block;background:var(--clay);color:#1f2420;border-radius:10px;padding:0 7px;font-size:12px;font-weight:700;margin-left:4px}
+.tool{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:auto}
+.tool input{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:16px;width:200px;min-height:40px}
+button:focus-visible,input:focus-visible,.legend label:focus-within{outline:2px solid var(--amber);outline-offset:2px}
+main{flex:1;display:flex;min-height:0;position:relative}
+#mapview{flex:1;display:flex;min-height:0;position:relative}
+#svg{flex:1;width:100%;height:100%;display:block;cursor:grab;background:radial-gradient(circle at 30% 20%,#18301f,var(--bg) 70%)}
+.legend{position:absolute;left:12px;bottom:12px;background:rgba(27,50,38,.95);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.legend label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:28px}
+.legend i{display:inline-block;width:26px;height:3px;border-radius:2px}
+.legend .dot{width:10px;height:10px;border-radius:50%;background:var(--clay)}
+aside{width:380px;max-width:92vw;background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:14px 16px;display:none}
+aside.open{display:block}
+aside h2{font:400 20px/1.15 "Young Serif",Georgia,serif;margin:0 0 4px}
+aside h3{font-size:13px;color:var(--sage);margin:14px 0 4px;font-weight:700}
+aside ul{margin:0;padding-left:18px}
+aside li{margin:2px 0}
+aside code,td code{font-size:12.5px;color:var(--sage);overflow-wrap:anywhere}
+.close{float:right;background:none;border:0;color:var(--ink);font-size:22px;cursor:pointer;min-width:40px;min-height:40px}
+.pill{display:inline-block;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700}
+.High{background:var(--clay);color:#1f2420}.Medium{background:var(--amber);color:#1f2420}.Low{background:var(--sage);color:#1f2420}
+.Open{color:var(--clay)}.Fixed{color:var(--live)}
+.list{flex:1;overflow:auto;padding:16px;display:none}
+.list.on{display:block}
+.list h2{font:400 22px/1.15 "Young Serif",Georgia,serif;margin:4px 0 8px}
+.list p{max-width:900px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;max-width:1240px;font-size:14px}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:top}
+th{color:var(--sage);font-size:13px}
+td a,aside a{color:var(--amber);cursor:pointer;text-decoration:underline}
+g.box rect{fill:var(--box);stroke:var(--line);stroke-width:1.2;rx:8}
+g.box text{fill:var(--ink);font-size:13px;pointer-events:none}
+g.box text.k{fill:var(--muted);font-size:10.5px}
+g.box.hit rect{stroke:var(--amber);stroke-width:2.5}
+g.box.sel rect{fill:var(--box2);stroke:var(--sage);stroke-width:2.5}
+g.box circle.flag{fill:var(--clay)}
+.dim{opacity:.13}
+path.link{fill:none;stroke-width:1.6;opacity:.75}
+path.link.hl{stroke-width:2.8;opacity:1}
+text.col{fill:var(--sage);font:400 16px "Young Serif",Georgia,serif}
+@media(max-width:600px){aside{position:absolute;right:0;top:0;bottom:0}.tool input{width:140px}table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>TrailSafe system map</h1><div class="sub">Phone app, website, owner console and server. Click a box. Esc clears.</div></div>
+  <nav role="tablist">
+    <button role="tab" id="t-map" aria-selected="true">Map</button>
+    <button role="tab" id="t-bugs" aria-selected="false">Bugs and known issues <span class="count" id="c-bugs"></span></button>
+    <button role="tab" id="t-sec" aria-selected="false">Security <span class="count" id="c-sec"></span></button>
+  </nav>
+  <div class="tool"><input id="q" type="search" placeholder="Search boxes and files" aria-label="Search boxes and files"><button id="fit">Fit to screen</button></div>
+</header>
+<main>
+  <div id="mapview">
+    <svg id="svg" role="img" aria-label="System map"></svg>
+    <div class="legend" id="legend"></div>
+    <aside id="side" aria-live="polite"></aside>
+  </div>
+  <section class="list" id="bugs"></section>
+  <section class="list" id="sec"></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js" integrity="sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i" crossorigin="anonymous"></script>
+<script src="map.js?v=f91958c"></script>
+</body>
+</html>
