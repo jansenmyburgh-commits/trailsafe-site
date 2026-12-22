@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get TrailSafe</title>
+<meta name="description" content="Get or update TrailSafe, the free community trail safety app for iPhone and Android.">
+<meta name="robots" content="noindex">
+<script>
+// One link for every phone: an iPhone or iPad goes to the App Store, an Android phone to Google Play; anything else sees both buttons.
+// Nothing is recorded, and no other company is asked. (An iPad calls itself a Mac, but only an iPad has a touch screen.)
+var ua = navigator.userAgent
+var store = /Android/i.test(ua) ? 'google' : /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'apple' : ''
+if (store) document.documentElement.className = 'on-' + store
+</script>
+<link rel="icon" href="/favicon.ico?v=2" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<meta name="theme-color" content="#1E3A2C">
+<meta property="og:title" content="Get TrailSafe">
+<meta property="og:description" content="The free community trail safety app for runners, hikers and cyclists.">
+<meta property="og:url" content="https://trailsafety.app/get/">
+<meta property="og:image" content="https://trailsafety.app/og-image-1200x630.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=7">
+<style>
+.phone-only,.on-apple .to-google,.on-google .to-apple,.on-apple .choose,.on-google .choose{display:none}
+.on-apple .phone-only,.on-google .phone-only{display:block}
+</style>
+</head>
+<body>
+<div class="page">
+<a class="back" href="/">‹ TrailSafe</a>
+<h1>Get TrailSafe</h1>
+<p class="choose">Choose the store for your phone. If you already have TrailSafe, this is where you update it.</p>
+<p class="phone-only">Opening your app store. If nothing happens, tap the button.</p>
+<div class="actions">
+<a class="badge apple to-apple" href="https://apps.apple.com/za/app/trailsafe/id6836682433"><img src="/img/badge-app-store.svg" alt="Download on the App Store" width="156" height="52"></a>
+<a class="badge google to-google" href="https://play.google.com/store/apps/details?id=za.co.trailsafe.app"><img src="/img/badge-google-play.png" alt="Get it on Google Play" width="201" height="78"></a>
+</div>
+</div>
+<script>
+// Last, so the button is already on the page if the phone does not open the store by itself.
+if (store) location.replace(document.querySelector('.to-' + store).href)
+</script>
+</body>
+</html>
