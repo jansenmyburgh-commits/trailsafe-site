@@ -161,11 +161,11 @@ async function start() {
 }
 async function refreshCounts() {
   try {
-    const [r, f, pr, am] = await Promise.all([api('group_requests'), api('feedback'), api('problems'), api('admin_matches')])
+    const [r, f, pr, am] = await Promise.all([api('group_requests'), api('from_members'), api('problems'), api('admin_matches')])
     counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
   } catch { /* the counts are a nicety */ }
 }
-const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'Feedback'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['system-map', 'System map'], ['touch-id', 'Touch ID']]
+const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'From members'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['system-map', 'System map'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
   const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
   // wf-71: on a phone the menu folds into a top bar (the page's name and a Menu button with the total of the red counts)
@@ -363,6 +363,20 @@ async function viewCommunities() {
 // lets them in at once (no code; they get "You’re in … TrailSafe approved your request, so no join code is needed"), or ignores. Admins are not told.
 const shortName = (full) => { const p = String(full || '').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0].toUpperCase()}.` : p[0] }
 const shownCode = (code) => code.slice(0, 4)                 // CODE-4 (owner, 23 Nov 2026): people see and type the first 4 characters
+// Let in now, or ignore: from the Waiting page, and from a concern (wf-87). true = done.
+async function letThemIn(info, r) {
+  const who = shortName(r.full_name)
+  const why = await confirmBox(r.moving_from
+    ? { title: `Let ${who} into ${info.name} now?`, text: `They leave ${r.moving_from} and join ${info.name} straight away, with no community join code, and get a notification: “You’re in ${info.name}”.`, verb: 'Let them in now', reason: true }
+    : { title: `Let ${who} into ${info.name} now?`, text: 'They join straight away as a member, with no community join code, and get a notification:', verb: 'Let them in now', reason: true,
+        extra: `<div class="note"><b>You’re in ${esc(info.name)}</b><br><span class="muted">TrailSafe approved your request, so no join code is needed. Tap to get started.</span></div>` })
+  if (!why) return false
+  await api('let_in', { community: info.id, user: r.user_id, reason: why }); toast(`${who} is now in ${info.name}.`); return true
+}
+async function ignoreThem(info, r) {
+  if (!(await confirmBox({ title: `Ignore ${shortName(r.full_name)}?`, text: 'They can ask again.', verb: 'Ignore', danger: true }))) return false
+  await api('ignore_request', { community: info.id, user: r.user_id }); toast('Ignored.'); return true
+}
 const daysAgo = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
 const whenText = (iso) => { const t = new Date(iso), hm = t.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false }), d = new Date(); d.setHours(0, 0, 0, 0)
   const days = Math.round((d - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 86400000)
@@ -393,15 +407,7 @@ async function viewWaiting(id) {
     const { data: code } = await api('approve', { community: id, user: r.user_id })
     await codeBox(r, info.name, code); viewWaiting(id)
   })))
-  document.querySelectorAll('[data-in]').forEach((b) => (b.onclick = () => guard(async () => {
-    const r = list[b.dataset.in], who = shortName(r.full_name)
-    const why = await confirmBox(r.moving_from
-      ? { title: `Let ${who} into ${info.name} now?`, text: `They leave ${r.moving_from} and join ${info.name} straight away, with no community join code, and get a notification: “You’re in ${info.name}”.`, verb: 'Let them in now', reason: true }
-      : { title: `Let ${who} into ${info.name} now?`, text: 'They join straight away as a member, with no community join code, and get a notification:', verb: 'Let them in now', reason: true,
-          extra: `<div class="note"><b>You’re in ${esc(info.name)}</b><br><span class="muted">TrailSafe approved your request, so no join code is needed. Tap to get started.</span></div>` })
-    if (!why) return
-    await api('let_in', { community: id, user: r.user_id, reason: why }); toast(`${who} is now in ${info.name}.`); viewWaiting(id)
-  })))
+  document.querySelectorAll('[data-in]').forEach((b) => (b.onclick = () => guard(async () => { if (await letThemIn(info, list[b.dataset.in])) viewWaiting(id) })))
   document.querySelectorAll('[data-out]').forEach((b) => (b.onclick = () => guard(async () => {     // wf-38 E
     const r = out[b.dataset.out], who = shortName(r.full_name)
     const why = await confirmBox({ title: `Let ${who} into ${info.name} now?`, text: 'They join straight away as a member, with no community join code, and get a notification:', verb: 'Let them in now', reason: true,
@@ -409,11 +415,7 @@ async function viewWaiting(id) {
     if (!why) return
     await api('let_in', { community: id, user: r.user_id, reason: why }); toast(`${who} is now in ${info.name}.`); viewWaiting(id)
   })))
-  document.querySelectorAll('[data-ig]').forEach((b) => (b.onclick = () => guard(async () => {
-    const r = list[b.dataset.ig]
-    if (!(await confirmBox({ title: `Ignore ${shortName(r.full_name)}?`, text: 'They can ask again.', verb: 'Ignore', danger: true }))) return
-    await api('ignore_request', { community: id, user: r.user_id }); toast('Ignored.'); viewWaiting(id)
-  })))
+  document.querySelectorAll('[data-ig]').forEach((b) => (b.onclick = () => guard(async () => { if (await ignoreThem(info, list[b.dataset.ig])) viewWaiting(id) })))
 }
 // ---- wf-44 (COSTS-1): what TrailSafe pays for, so we know how much sponsorship to find ----
 const usd = (n) => (n == null || n === '' ? '' : `$${Number(n).toFixed(2)}`)
@@ -833,7 +835,7 @@ function addToCommunity(p, comms) {
 }
 
 // ---- O / P: group requests ----
-const pill = (s) => `<span class="pill ${s}">${s === 'new' ? 'New' : s === 'read' ? 'Read' : 'Done'}</span>`
+const pill = (s) => `<span class="pill ${s}">${{ new: 'New', read: 'Read', replied: 'You replied' }[s] || 'Done'}</span>`
 // wf-70: a request is Waiting (for 3 vouches or for you), Live (created on its own after 3 vouches, or by you) or Declined.
 // Requests from before wf-70 (no screenshot) show as before.
 // The server's request (migration 066) in the shape these views use; requests from before wf-70 have no `via` and pass through.
@@ -1005,27 +1007,49 @@ async function viewProblems() {
   document.querySelectorAll('button[data-sig]').forEach((b) => (b.onclick = () => guard(async () => { await api('set_problem_status', { signature: b.dataset.sig, status: 'done' }); viewProblems() })))
 }
 
-// ---- Q / R: feedback ----
-const KIND = { bug: 'Bug report', feature: 'Feature request', both: 'Bug and feature' }
+// ---- Q / R: from members (wf-87): concerns, bug reports and feature requests in one list, each with its own conversation ----
+const KIND = { concern: 'Concern', bug: 'Bug report', feature: 'Feature request', both: 'Bug and feature', message: 'Message' }
+const firstName = (n) => String(n || 'this member').split(' ')[0]
+const vouchesOf = (p) => (p.needed ? `${p.vouches} of ${p.needed} vouches` : `${p.vouches} ${p.vouches === 1 ? 'vouch' : 'vouches'}`)
+const aboutState = (p) => { const d = daysAgo(p.requested_at)
+  return p.state === 'waiting' ? `${d < 1 ? 'Asked today' : `Waiting ${d} ${d === 1 ? 'day' : 'days'}`} · ${vouchesOf(p)}${p.ends_at ? ` · ends by itself on ${dayOf(p.ends_at)}` : ''}`
+    : p.state === 'group' ? `Is starting a new group, ${p.group_name} · ${vouchesOf(p)}` : p.state === 'in' ? `Got in on ${dayOf(p.decided_at)}` : `Request ended on ${dayOf(p.decided_at)}` }
+const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 async function viewFeedback(f) {
-  const { data } = await api('feedback'); counts.feedback = data.filter((x) => x.status === 'new').length
-  const rows = data.filter((x) => f === 'all' || (f === 'new' ? x.status === 'new' : f === 'bug' ? x.kind !== 'feature' : x.kind !== 'bug'))
+  const { data } = await api('from_members'); counts.feedback = data.filter((x) => x.status === 'new').length
+  const rows = data.filter((x) => f === 'all' || (f === 'new' ? x.status === 'new' : f === 'concern' ? x.kind === 'concern' : f === 'bug' ? ['bug', 'both'].includes(x.kind) : ['feature', 'both'].includes(x.kind)))
   const tab = (k, l) => `<a class="btn small ${f === k ? 'go' : ''}" href="#/feedback?f=${k}" style="text-decoration:none">${l}</a>`
-  shell('feedback', `<h1>Feedback</h1><p class="hint">Bug reports and feature requests from the app. Newest first.</p><div class="row" style="margin-top:12px">${tab('all', 'All')}${tab('bug', 'Bug reports')}${tab('feature', 'Feature requests')}${tab('new', 'New only')}</div>
-    <table><tr><th>When</th><th>Type</th><th>From</th><th>Phone</th><th>Message</th><th>Picture</th><th>Status</th></tr>
-    ${rows.map((x) => `<tr class="click" data-id="${x.id}"><td>${when(x.created_at)}</td><td>${KIND[x.kind] || x.kind}</td><td>${esc(x.sender_name || 'A former member')}</td><td>${esc([x.device?.model, x.device?.system && 'Android'.startsWith(x.device.system) ? '' : x.device?.system].filter(Boolean).join(' '))}<br><small class="muted">${esc(x.device?.system || '')} ${esc(x.device?.system_version || '')} · app ${esc(x.device?.app_version || '')}</small></td><td>${esc(x.body.length > 80 ? x.body.slice(0, 80) + '…' : x.body)}</td><td>${x.screenshot_path ? 'Yes' : ''}</td><td>${pill(x.status)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing here.</td></tr>'}</table>`)
+  const cut = (t) => esc(t.length > 110 ? t.slice(0, 110).replace(/\s\S*$/, '') + '…' : t)
+  const last = (x) => x.thread[x.thread.length - 1]
+  shell('feedback', `<h1>From members</h1><div class="row" style="margin-top:12px">${tab('all', 'All')}${tab('concern', 'Concerns')}${tab('bug', 'Bug reports')}${tab('feature', 'Feature requests')}${tab('new', 'New only')}</div>
+    <table><tr><th>From</th><th>What</th><th>Last message</th><th>When</th><th>Status</th></tr>
+    ${rows.map((x) => `<tr class="click" data-id="${x.id}"><td><b>${esc(x.sender_name || 'A former member')}</b></td><td>${KIND[x.kind] || x.kind}${x.about ? `<br><small class="muted">about ${esc(x.about.name)}</small>` : x.message_title ? `<br><small class="muted">answer to “${esc(x.message_title)}”</small>` : ''}</td><td>${last(x).by === 'us' ? '<span class="muted">You:</span> ' : ''}${cut(last(x).body)}</td><td>${when(last(x).at)}</td><td>${pill(x.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing here.</td></tr>'}</table>`)
   document.querySelectorAll('tr.click').forEach((t) => (t.onclick = () => (location.hash = `#/report/${t.dataset.id}`)))
 }
 async function viewReport(id) {
-  const { data } = await api('feedback'); const x = data.find((r) => r.id === id)
+  const { data } = await api('from_members'); const x = data.find((r) => r.id === id)
   if (!x) return toast('Unknown report.')
-  if (x.status === 'new') { await api('set_feedback_status', { id, status: 'read' }); x.status = 'read'; counts.feedback = Math.max(0, counts.feedback - 1) }
-  shell('feedback', `<p><a href="#/feedback">‹ Feedback</a></p><h1>${KIND[x.kind] || x.kind}</h1><p class="hint">From ${esc(x.sender_name || 'a former member')}${x.sender_email ? ' · ' + esc(x.sender_email) : ''} · ${when(x.created_at)} · ${pill(x.status)}</p>
-    <div class="panel"><label>Message</label><p style="white-space:pre-wrap">${esc(x.body)}</p>
-    <label>Phone</label><p>${esc(x.device?.model || '')} · ${esc(x.device?.system || '')} ${esc(x.device?.system_version || '')} · app ${esc(x.device?.app_version || '')}</p>
-    <div id="shot"></div><div class="row" style="margin-top:18px">${x.status === 'done' ? '' : '<button class="btn go" id="dn">Mark done</button>'}<a class="btn" href="#/feedback" style="text-decoration:none">Back</a></div></div>`)
+  if (x.status === 'new') { await api('mark_member_message', { id, status: 'read' }); x.status = 'read'; counts.feedback = Math.max(0, counts.feedback - 1) }
+  const f = firstName(x.sender_name), p = x.about
+  const bubble = (m) => `<div class="msg ${m.by === 'us' ? 'us' : ''}"><small>${m.by === 'us' ? 'You' : x.sender_name ? esc(f) : 'A former member'} · ${when(m.at)}${m.by === 'us' && m.read_at ? ' · read' : ''}</small><p>${esc(m.body)}</p></div>`
+  const ask = p ? `Hi ${firstName(p.name)}, this is Jansen from TrailSafe, about your request to join ${x.community.name}. ` : ''
+  const mail = p?.email && !hiddenEmail(p.email) ? `mailto:${p.email}?subject=${encodeURIComponent(`Your request to join ${x.community.name} on TrailSafe`)}&body=${encodeURIComponent(ask)}` : ''
+  shell('feedback', `<p><a href="#/feedback">‹ From members</a></p><h1>${p ? `Concern about ${esc(p.name)}` : KIND[x.kind] || x.kind}</h1><p class="hint">From ${esc(x.sender_name || 'a former member')}${x.community ? ' · ' + esc(x.community.name) : ''}${x.message_title ? ` · answer to “${esc(x.message_title)}”` : ''}${x.device ? ` · ${esc(x.device.model)} · app ${esc(x.device.app_version)}` : ''} · ${pill(x.status)}</p>
+    ${p ? `<div class="panel about"><div><b>${esc(p.name)}</b><br><span class="muted">${esc(aboutState(p))}</span></div>
+      ${p.state === 'waiting' ? `<div class="row"><button class="btn small" id="letin">Let them in now</button><button class="btn small warn" id="ign">Ignore</button>${p.mobile ? `<a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(p.mobile, ask))}">Ask on WhatsApp</a>` : ''}${mail ? `<a class="btn small" href="${esc(mail)}">Email</a>` : ''}</div>` : p.state === 'group' ? `<a class="btn small" href="#/request/${esc(p.group_request)}">Open the request</a>` : ''}</div>` : ''}
+    <div class="panel"><div class="thread">${x.thread.map(bubble).join('')}</div><div id="shot"></div>
+    ${x.sender_name ? `<textarea id="reply" rows="3" maxlength="1000" placeholder="Write to ${esc(f)}…" aria-label="Write to ${esc(f)}"></textarea>` : ''}
+    <div class="row" style="margin-top:10px">${x.sender_name ? '<button class="btn go" id="sendr" disabled>Send reply</button>' : ''}${x.status === 'done' ? '' : '<button class="btn" id="dn">Done</button>'}</div>
+    <p class="hint">${x.sender_name ? `${esc(f)} gets a notification and reads it in the app.${p ? ` ${esc(firstName(p.name))} isn’t told.` : ''}` : 'This member deleted their account, so a reply can’t reach them.'}</p></div>`)
+  if (p) { const r = { user_id: p.user_id, full_name: p.name, moving_from: p.moving_from }
+    if ($('#letin')) $('#letin').onclick = () => guard(async () => { if (await letThemIn(x.community, r)) viewReport(id) })
+    if ($('#ign')) $('#ign').onclick = () => guard(async () => { if (await ignoreThem(x.community, r)) viewReport(id) }) }
   if (x.screenshot_path) guard(async () => { const s = await api('screenshot', { path: x.screenshot_path }); $('#shot').innerHTML = `<label>Picture</label><img class="shot" alt="Screenshot" src="${esc(s.url)}">` })
-  const dn = $('#dn'); if (dn) dn.onclick = () => guard(async () => { await api('set_feedback_status', { id, status: 'done' }); toast('Marked done.'); location.hash = '#/feedback' })
+  if (x.sender_name) {
+    $('#reply').oninput = () => { $('#sendr').disabled = !$('#reply').value.trim() }
+    $('#sendr').onclick = () => guard(async () => { const b = $('#sendr'); b.disabled = true; try { await api('reply_member', { id, body: $('#reply').value.trim() }) } catch (e) { b.disabled = false; throw e } toast(`Sent to ${f}.`); viewReport(id) })
+  }
+  const dn = $('#dn'); if (dn) dn.onclick = () => guard(async () => { await api('mark_member_message', { id, status: 'done' }); toast('Marked done.'); location.hash = '#/feedback' })
 }
 
 // ---- L: audit trail ----
