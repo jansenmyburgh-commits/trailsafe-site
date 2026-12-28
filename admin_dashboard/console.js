@@ -1028,6 +1028,8 @@ const vouchesOf = (p) => (p.needed ? `${p.vouches} of ${p.needed} vouches` : `${
 const aboutState = (p) => { const d = daysAgo(p.requested_at)
   return p.state === 'waiting' ? `${d < 1 ? 'Asked today' : `Waiting ${d} ${d === 1 ? 'day' : 'days'}`} · ${vouchesOf(p)}${p.ends_at ? ` · ends by itself on ${dayOf(p.ends_at)}` : ''}`
     : p.state === 'group' ? `Is starting a new group, ${p.group_name} · ${vouchesOf(p)}` : p.state === 'in' ? `Got in on ${dayOf(p.decided_at)}` : `Request ended on ${dayOf(p.decided_at)}` }
+// Ticks on our own messages: one when Google or Apple took it for their phone, two when they opened it in the app.
+const ticks = (x, m) => (m.read_at ? '<span class="tick read" role="img" aria-label="Read">✓✓</span>' : x.delivered_at && new Date(x.delivered_at) >= new Date(m.at) ? '<span class="tick" role="img" aria-label="Delivered">✓</span>' : '')
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 async function viewFeedback(f) {
   const { data } = await api('from_members'); counts.feedback = data.filter((x) => x.status === 'new').length
@@ -1037,7 +1039,7 @@ async function viewFeedback(f) {
   const last = (x) => x.thread[x.thread.length - 1]
   shell('feedback', `<h1>From members</h1><div class="row" style="margin-top:12px">${tab('all', 'All')}${tab('concern', 'Concerns')}${tab('bug', 'Bug reports')}${tab('feature', 'Feature requests')}${tab('new', 'New only')}</div>
     <table><tr><th>From</th><th>What</th><th>Last message</th><th>When</th><th>Status</th></tr>
-    ${rows.map((x) => `<tr class="click" data-id="${x.id}"><td><b>${esc(x.sender_name || 'A former member')}</b></td><td>${KIND[x.kind] || x.kind}${x.about ? `<br><small class="muted">about ${esc(x.about.name)}</small>` : x.message_title ? `<br><small class="muted">answer to “${esc(x.message_title)}”</small>` : ''}</td><td>${last(x).by === 'us' ? '<span class="muted">You:</span> ' : ''}${cut(last(x).body)}</td><td>${when(last(x).at)}</td><td>${pill(x.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing here.</td></tr>'}</table>`)
+    ${rows.map((x) => `<tr class="click" data-id="${x.id}"><td><b>${esc(x.sender_name || 'A former member')}</b></td><td>${KIND[x.kind] || x.kind}${x.about ? `<br><small class="muted">about ${esc(x.about.name)}</small>` : x.message_title ? `<br><small class="muted">answer to “${esc(x.message_title)}”</small>` : ''}</td><td>${last(x).by === 'us' ? `${ticks(x, last(x))} <span class="muted">You:</span> ` : ''}${cut(last(x).body)}</td><td>${when(last(x).at)}</td><td>${pill(x.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing here.</td></tr>'}</table>`)
   document.querySelectorAll('tr.click').forEach((t) => (t.onclick = () => (location.hash = `#/report/${t.dataset.id}`)))
 }
 async function viewReport(id) {
@@ -1045,7 +1047,7 @@ async function viewReport(id) {
   if (!x) return toast('Unknown report.')
   if (x.status === 'new') { await api('mark_member_message', { id, status: 'read' }); x.status = 'read'; counts.feedback = Math.max(0, counts.feedback - 1); void refreshCounts() }
   const f = firstName(x.sender_name), p = x.about
-  const bubble = (m) => `<div class="msg ${m.by === 'us' ? 'us' : ''}"><small>${m.by === 'us' ? 'You' : x.sender_name ? esc(f) : 'A former member'} · ${when(m.at)}${m.by === 'us' && m.read_at ? ' · read' : ''}</small><p>${esc(m.body)}</p></div>`
+  const bubble = (m) => `<div class="msg ${m.by === 'us' ? 'us' : ''}"><small>${m.by === 'us' ? 'You' : x.sender_name ? esc(f) : 'A former member'} · ${when(m.at)}</small><p>${esc(m.body)}</p>${m.by === 'us' ? `<small class="seen">${ticks(x, m)} ${m.read_at ? `Read ${when(m.read_at)}` : ticks(x, m) ? 'Delivered' : 'Sent'}</small>` : ''}</div>`
   const ask = p ? `Hi ${firstName(p.name)}, this is Jansen from TrailSafe, about your request to join ${x.community.name}. ` : ''
   const mail = p?.email && !hiddenEmail(p.email) ? `mailto:${p.email}?subject=${encodeURIComponent(`Your request to join ${x.community.name} on TrailSafe`)}&body=${encodeURIComponent(ask)}` : ''
   shell('feedback', `<p><a href="#/feedback">‹ From members</a></p><h1>${p ? `Concern about ${esc(p.name)}` : KIND[x.kind] || x.kind}</h1><p class="hint">From ${esc(x.sender_name || 'a former member')}${x.community ? ' · ' + esc(x.community.name) : ''}${x.message_title ? ` · answer to “${esc(x.message_title)}”` : ''}${x.device ? ` · ${esc(x.device.model)} · app ${esc(x.device.app_version)}` : ''} · ${pill(x.status)}</p>

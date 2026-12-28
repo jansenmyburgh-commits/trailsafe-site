@@ -146,7 +146,9 @@ span.ok{color:#2E7D32;font-weight:700}
 .thread{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
 .msg{max-width:78%;align-self:flex-start;background:var(--paper);border:1.5px solid var(--line);border-radius:14px;padding:9px 14px}
 .msg.us{align-self:flex-end;background:var(--wash)}
-.msg small{color:var(--moss);font-weight:700}.msg p{margin:3px 0 0;white-space:pre-wrap}
+.msg small{color:var(--moss);font-weight:700}.msg .seen{display:block;margin-top:4px;text-align:right}
+.tick{color:var(--moss);font-weight:800;letter-spacing:-.32em;margin-right:.32em;white-space:nowrap}.tick.read{color:#1677C9}
+.msg p{margin:3px 0 0;white-space:pre-wrap}
 #reply{max-width:none}
 .pill{white-space:nowrap}.pill.replied{background:var(--wash);color:var(--moss)}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
