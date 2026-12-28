@@ -148,7 +148,7 @@ function viaTouch(session) {
 }
 
 // ---------- the console ----------
-let me = null, counts = { requests: 0, feedback: 0, problems: 0, matches: 0 }
+let me = null, counts = { requests: 0, feedback: 0, problems: 0, matches: 0, coffee: 0 }
 async function start() {
   const { data: s } = await sb.auth.getSession()
   if (!s.session) return showEmailStep()
@@ -158,23 +158,38 @@ async function start() {
   }
   try { me = (await api('whoami')).email } catch (e) { await sb.auth.signOut({ scope: 'local' }); return e.message === 'touch_off' ? showEmailStep('', 'off') : showEmailStep(say(e)) }
   route()
+  void refreshCounts()
 }
+// The red numbers in the menu: on every page, when you come back to this window, and every 2 minutes while it is in front.
+let countRun = 0
 async function refreshCounts() {
+  const run = ++countRun                                              // an older answer that comes in late is ignored
   try {
-    const [r, f, pr, am] = await Promise.all([api('group_requests'), api('from_members'), api('problems'), api('admin_matches')])
-    counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length }
+    const [r, f, pr, am, co] = await Promise.all([api('group_requests'), api('from_members'), api('problems'), api('admin_matches'), api('coffee_leads')])
+    if (run !== countRun) return
+    counts = { requests: r.data.filter(needsYou).length, feedback: f.data.filter((x) => x.status === 'new').length, problems: pr.data.filter((x) => x.status === 'new').length, matches: am.data.matches.length, coffee: co.data.length }
+    paintCounts()
   } catch { /* the counts are a nicety */ }
 }
+const COUNT_OF = { requests: 'requests', 'admin-matches': 'matches', feedback: 'feedback', problems: 'problems', coffee: 'coffee' }
+function paintCounts() {                                            // only the numbers: whatever is open or half typed on the page stays as it is
+  const n = { ...counts, total: Object.values(counts).reduce((a, b) => a + b, 0) }
+  document.querySelectorAll('[data-count]').forEach((s) => { const v = n[s.dataset.count]; s.textContent = v || ''; s.hidden = !v })
+}
+document.addEventListener('visibilitychange', () => { if (me && !document.hidden) void refreshCounts() })
+setInterval(() => { if (me && !document.hidden) void refreshCounts() }, 120000)
 const NAV = [['communities', 'Communities'], ['growth', 'Growth'], ['out-now', 'Out now'], ['people', 'People'], ['alerts', 'Alert log'], ['health', 'Health'], ['requests', 'Group requests'], ['admin-matches', 'Admin matches'], ['feedback', 'From members'], ['problems', 'Problems'], ['audit', 'Audit trail'], ['trail-areas', 'Trail areas'], ['coffee', 'Coffee'], ['costs', 'Costs'], ['messages', 'Messages'], ['system-map', 'System map'], ['touch-id', 'Touch ID']]
 function shell(active, inner) {
-  const badge = (k) => (k === 'requests' && counts.requests ? `<span class="count">${counts.requests}</span>` : k === 'feedback' && counts.feedback ? `<span class="count">${counts.feedback}</span>` : k === 'problems' && counts.problems ? `<span class="count">${counts.problems}</span>` : k === 'admin-matches' && counts.matches ? `<span class="count">${counts.matches}</span>` : '')
+  const badge = (k) => (COUNT_OF[k] ? ` <span class="count" data-count="${COUNT_OF[k]}" hidden></span>` : '')
   // wf-71: on a phone the menu folds into a top bar (the page's name and a Menu button with the total of the red counts)
-  const total = counts.requests + counts.feedback + counts.problems + counts.matches, here = (NAV.find(([k]) => k === active) || [, ''])[1]
+  const here = (NAV.find(([k]) => k === active) || [, ''])[1]
   $('#app').innerHTML = `<div class="layout"><nav><div class="bar"><div><div class="brand">TrailSafe</div><div class="sub">Owner console</div></div>
-    <button id="menu" class="menu" aria-expanded="false">${esc(here) || 'Menu'}${total ? ` <span class="count">${total}</span>` : ''} <span aria-hidden="true">▾</span></button></div>
+    <button id="menu" class="menu" aria-expanded="false">${esc(here) || 'Menu'} <span class="count" data-count="total" hidden></span> <span aria-hidden="true">▾</span></button></div>
     <div class="links">${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}">${l}${badge(k)}</a>`).join('')}
     <div class="who">${esc(me)}<br><button id="signout">Sign out</button></div></div></nav><main>${inner}</main></div>`
-  $('#signout').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); showEmailStep() }
+  paintCounts()
+  $('#signout').onclick = async () => { me = null; await sb.auth.signOut({ scope: 'local' }); showEmailStep() }
+  document.querySelectorAll('.links a').forEach((a) => (a.onclick = () => { if (a.getAttribute('href') === location.hash) route() }))   // the page you are on: read it again
   $('#menu').onclick = () => { const n = $('nav'); n.classList.toggle('open'); $('#menu').setAttribute('aria-expanded', n.classList.contains('open')) }
 }
 async function guard(fn) { try { await fn() } catch (e) { if (['sign_in', 'two_step', 'touch_off'].includes(e.message)) return start(); toast(say(e)) } }
@@ -348,7 +363,6 @@ function pickBox({ title, text, options, verb }) {
 
 // ---- B: communities ----
 async function viewCommunities() {
-  await refreshCounts()
   const { data } = await api('communities')
   shell('communities', `<div class="row" style="justify-content:space-between"><div><h1>Communities</h1><p class="hint">${data.length} communit${data.length === 1 ? 'y' : 'ies'}</p></div><a class="btn go" href="#/community/new" style="text-decoration:none">Create community</a></div>
     <table><tr><th>Name</th><th>Members</th><th>Admins</th><th>Waiting to join</th><th>Codes out</th><th></th></tr>
@@ -788,7 +802,7 @@ async function viewEdit(id) {
 // ---- Coffee (wf-23 S): suggestions and enquiries from the app, and each community's sponsor, coffee shop and coffees this month ----
 const LEAD_KIND = { suggest_shop: 'Coffee shop', suggest_sponsor: 'Sponsor', vendor_enquiry: 'Coffee shop', sponsor_enquiry: 'Sponsor' }
 async function viewCoffee() {
-  const [{ data: leads }, { data: coms }] = await Promise.all([api('coffee_leads'), api('coffee_overview')])
+  const [{ data: leads }, { data: coms }] = await Promise.all([api('coffee_leads'), api('coffee_overview')]); counts.coffee = leads.length
   const month = coms.reduce((n, c) => n + (c.redeemed_month || 0), 0)
   const enq = leads.filter((l) => l.kind.endsWith('enquiry')).length
   const tile = (big, label, line) => `<div class="tile"><div class="big">${esc(big)}</div><div class="lab">${esc(label)}</div><div class="line">${esc(line)}</div></div>`
@@ -958,7 +972,7 @@ function viewOldRequest(r) {
 async function viewRequest(id) {
   const [{ data }, { data: regions }] = await Promise.all([api('group_requests'), api('regions')]); const raw = data.find((x) => x.id === id)
   if (!raw) return toast('Unknown request.')
-  if (raw.status === 'new') { await api('set_group_request_status', { id, status: 'read' }); raw.status = 'read'; if (!needsYou(raw)) counts.requests = Math.max(0, counts.requests - 1) }
+  if (raw.status === 'new') { await api('set_group_request_status', { id, status: 'read' }); raw.status = 'read'; if (!needsYou(raw)) counts.requests = Math.max(0, counts.requests - 1); void refreshCounts() }
   if (!raw.via) return viewOldRequest(raw)
   const r = norm(raw), open = !r.live_how && r.status !== 'declined' && r.status !== 'withdrawn'
   const taken = open && !!r.area_name && !r.concerns && !!r.asked_group && r.vouches.length >= 3   // wf-70b: the name went live meanwhile
@@ -1008,7 +1022,7 @@ async function viewProblems() {
 }
 
 // ---- Q / R: from members (wf-87): concerns, bug reports and feature requests in one list, each with its own conversation ----
-const KIND = { concern: 'Concern', bug: 'Bug report', feature: 'Feature request', both: 'Bug and feature', message: 'Message' }
+const KIND = { concern: 'Concern', report: 'Concern', bug: 'Bug report', feature: 'Feature request', both: 'Bug and feature', message: 'Message' }
 const firstName = (n) => String(n || 'this member').split(' ')[0]
 const vouchesOf = (p) => (p.needed ? `${p.vouches} of ${p.needed} vouches` : `${p.vouches} ${p.vouches === 1 ? 'vouch' : 'vouches'}`)
 const aboutState = (p) => { const d = daysAgo(p.requested_at)
@@ -1017,7 +1031,7 @@ const aboutState = (p) => { const d = daysAgo(p.requested_at)
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 async function viewFeedback(f) {
   const { data } = await api('from_members'); counts.feedback = data.filter((x) => x.status === 'new').length
-  const rows = data.filter((x) => f === 'all' || (f === 'new' ? x.status === 'new' : f === 'concern' ? x.kind === 'concern' : f === 'bug' ? ['bug', 'both'].includes(x.kind) : ['feature', 'both'].includes(x.kind)))
+  const rows = data.filter((x) => f === 'all' || (f === 'new' ? x.status === 'new' : f === 'concern' ? ['concern', 'report'].includes(x.kind) : f === 'bug' ? ['bug', 'both'].includes(x.kind) : ['feature', 'both'].includes(x.kind)))
   const tab = (k, l) => `<a class="btn small ${f === k ? 'go' : ''}" href="#/feedback?f=${k}" style="text-decoration:none">${l}</a>`
   const cut = (t) => esc(t.length > 110 ? t.slice(0, 110).replace(/\s\S*$/, '') + '…' : t)
   const last = (x) => x.thread[x.thread.length - 1]
@@ -1029,7 +1043,7 @@ async function viewFeedback(f) {
 async function viewReport(id) {
   const { data } = await api('from_members'); const x = data.find((r) => r.id === id)
   if (!x) return toast('Unknown report.')
-  if (x.status === 'new') { await api('mark_member_message', { id, status: 'read' }); x.status = 'read'; counts.feedback = Math.max(0, counts.feedback - 1) }
+  if (x.status === 'new') { await api('mark_member_message', { id, status: 'read' }); x.status = 'read'; counts.feedback = Math.max(0, counts.feedback - 1); void refreshCounts() }
   const f = firstName(x.sender_name), p = x.about
   const bubble = (m) => `<div class="msg ${m.by === 'us' ? 'us' : ''}"><small>${m.by === 'us' ? 'You' : x.sender_name ? esc(f) : 'A former member'} · ${when(m.at)}${m.by === 'us' && m.read_at ? ' · read' : ''}</small><p>${esc(m.body)}</p></div>`
   const ask = p ? `Hi ${firstName(p.name)}, this is Jansen from TrailSafe, about your request to join ${x.community.name}. ` : ''

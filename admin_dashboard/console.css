@@ -15,6 +15,7 @@ nav a { color:var(--cream); text-decoration:none; padding:9px 10px; border-radiu
 nav a.on { background:var(--forest-2); font-weight:700; }
 nav a:hover { background:var(--forest-2); }
 nav .count { background:var(--clay); color:#fff; border-radius:10px; font-size:12px; font-weight:700; padding:0 7px; }
+nav .count[hidden] { display:none; }
 nav .who { margin-top:auto; font-size:13px; opacity:.85; padding:10px; }
 nav .who button { background:none; border:0; color:var(--cream); text-decoration:underline; cursor:pointer; padding:0; }
 main { flex:1; padding:28px 36px 60px; max-width:1100px; }
