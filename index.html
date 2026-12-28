@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TrailSafe: the community trail safety app</title>
-<meta name="description" content="TrailSafe is a free community trail safety app for runners, hikers and cyclists. See how many community members are out on the trails near you, and alert members nearby if you need help.">
+<meta name="description" content="TrailSafe is a free community trail safety app for runners, hikers and cyclists. See how many community members are out on the trails near you. If you need help, alert members nearby, and the friends or family you choose.">
 <link rel="icon" href="/favicon.ico?v=2" sizes="48x48">
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
@@ -12,11 +12,11 @@
 <link rel="mask-icon" href="/safari-pinned-tab.svg?v=2" color="#1E3A2C">
 <meta name="theme-color" content="#1E3A2C">
 <meta property="og:title" content="TrailSafe: the community trail safety app">
-<meta property="og:description" content="TrailSafe is a free community trail safety app for runners, hikers and cyclists. See how many community members are out on the trails near you, and alert members nearby if you need help.">
+<meta property="og:description" content="TrailSafe is a free community trail safety app for runners, hikers and cyclists. See how many community members are out on the trails near you. If you need help, alert members nearby, and the friends or family you choose.">
 <meta property="og:url" content="https://trailsafety.app">
 <meta property="og:image" content="https://trailsafety.app/og-image-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/style.css?v=7">
+<link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
 
@@ -28,8 +28,9 @@
       <label for="menu" class="burger" aria-hidden="true"><span></span><span></span><span></span></label>
       <nav aria-label="Sections">
         <a href="#how">How it works</a>
-        <a href="#coffee">Free coffee</a>
-        <a href="/partners/">Partners</a>
+        <a href="#family">Family alerts</a>
+        <a href="#start">Start your group</a>
+        <a class="nav-cta" href="/get/">Get the app</a>
       </nav>
     </div>
     <div class="hero-grid">
@@ -41,30 +42,65 @@
           <a class="badge google" href="https://play.google.com/store/apps/details?id=za.co.trailsafe.app" target="_blank" rel="noopener"><img src="img/badge-google-play.png" alt="Get it on Google Play" width="201" height="78"></a>
         </div>
         <p class="free">Free for you and your community.</p>
+        <div class="scan"><img src="img/qr-get.svg" alt="QR code for trailsafety.app/get" width="104" height="104"><p>On a computer? Scan this with your phone.</p></div>
       </div>
-      <div class="phone"><img src="img/app-out-map.jpg" alt="The TrailSafe map while you are out: members near you, how far away they are, and the ALERT button" width="640" height="1280"></div>
+      <div class="phone"><img src="img/app-out.jpg" alt="The TrailSafe map while you are out: members near you, how far away they are, and the ALERT button" width="720" height="1564"></div>
     </div>
   </div>
 </header>
 
 <main>
-  <section class="points wrap" id="how" aria-label="What TrailSafe does">
-    <article>
-      <span class="num">1</span>
-      <h2>Know before you go</h2>
-      <p>See how many members are out near you, from anywhere. Then decide when to go.</p>
-    </article>
-    <article>
-      <span class="num">2</span>
-      <h2>Send an alert</h2>
-      <p>One button tells members nearby that you need help, and where you are.</p>
+  <section class="feature wrap" id="family" aria-labelledby="family-h">
+    <div>
+      <p class="eyebrow">New: Family alerts</p>
+      <h2 id="family-h">Family can get your alert too.</h2>
+      <p class="lead">Need help? One button alerts the community members who are out within 5 km of you. Up to 2 friends or family members you choose get your alert too, wherever they are.</p>
+      <ol class="steps">
+        <li><b>They join your community.</b> It’s free. They choose “Family member”, and you and your trail community vouch them in.</li>
+        <li><b>You choose them.</b> Up to 2 people. Only you decide who gets your alert.</li>
+        <li><b>You send an alert.</b> It goes to members near you and to the people you chose, with where you are.</li>
+      </ol>
       <p class="honest">Not an emergency service. In an emergency, always call 112 as well.</p>
-    </article>
-    <article>
-      <span class="num">3</span>
-      <h2>Members only</h2>
-      <p>Every new member verifies their mobile number. Members who know them check the number and vouch for them: 3 in larger communities, fewer in small ones. Nobody else gets in.</p>
-    </article>
+    </div>
+    <div class="phones">
+      <div class="phone"><img src="img/app-alert.jpg" alt="Your alert is live: 3 members alerted, and Anna B. alerted too" width="720" height="1564" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section class="wide" id="warn" aria-labelledby="warn-h">
+    <div class="feature swap wrap">
+      <div>
+        <h2 id="warn-h">Warn others on the trail.</h2>
+        <p class="lead">Spotted a snake, a fallen tree or someone suspicious? Drop a warning pin, with a photo if you like.</p>
+        <p class="lead">Members nearby see it on the map. Members can remove it too, so it stays community managed.</p>
+      </div>
+      <div class="phones">
+        <div class="phone"><img src="img/app-report.jpg" alt="A trail report: a snake on the path, with its photo and how far away it is" width="720" height="1564" loading="lazy"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="how" aria-labelledby="how-h">
+    <div class="wrap">
+      <h2 id="how-h">How it works</h2>
+      <div class="cards">
+        <article>
+          <h3>Know before you go</h3>
+          <p>See how many members are out near you, from anywhere. Then decide when to go.</p>
+          <div class="cut"><img src="img/app-home.jpg" alt="The home map: 7 members out within 20 km" width="720" height="851" loading="lazy"></div>
+        </article>
+        <article>
+          <h3>Members only</h3>
+          <p>Every new member verifies their mobile number. Members who know them check the number and vouch for them: 3 in larger communities, fewer in small ones. Nobody else gets in.</p>
+          <div class="cut"><img src="img/app-vouch.jpg" alt="Someone waiting to join, with 2 of 3 vouches" width="720" height="851" loading="lazy"></div>
+        </article>
+        <article>
+          <h3>See which trails are used</h3>
+          <p>The trail heat map shows which trails members use: the darker the purple, the more a trail is used. Every outing counts, even if you hide your location, but the map never shows who went, or when. Busy doesn’t mean safe, so tap Start every time you go.</p>
+          <div class="cut"><img src="img/app-heat.jpg" alt="The app’s page about the trail heat map, with its seven shades of purple" width="720" height="851" loading="lazy"></div>
+        </article>
+      </div>
+    </div>
   </section>
 
   <section class="band" aria-label="Privacy">
@@ -74,18 +110,13 @@
     </div>
   </section>
 
-  <section class="coffee wrap" id="coffee" aria-labelledby="coffee-h">
+  <section class="start wrap" id="start" aria-labelledby="start-h">
+    <img src="img/figures-vouch.svg" alt="" width="300" height="260" loading="lazy">
     <div>
-      <h2 id="coffee-h">Free coffee for making the trails safer.</h2>
-      <p class="lead">Every hour you’re out counts toward a free cup at your community’s coffee shop.</p>
-      <ol class="steps">
-        <li><b>Tap Start.</b> Your time on the trails counts.</li>
-        <li><b>Watch your mug fill.</b> A little mug on the map shows your progress.</li>
-        <li><b>Show your code.</b> When it’s full, redeem it at the coffee shop.</li>
-      </ol>
-      <p class="small">The coffee arrives in your community once its coffee shop and sponsor have joined. <a href="/partners/">Own a coffee shop or a local business?</a></p>
+      <h2 id="start-h">Can’t find your trail group? Start it.</h2>
+      <p class="lead">Any member can start their group in the app, in a few minutes. You don’t need to be the group’s admin. Members who know you vouch for it, so it stays community managed.</p>
+      <p><a class="cta" href="/get/">Get the app</a></p>
     </div>
-    <svg class="mug" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="mg" x1="0" y1="1" x2="0" y2="0"><stop offset="0.42" stop-color="#8A5A33"/><stop offset="0.42" stop-color="#FFFFFF"/></linearGradient></defs><path d="M4 7h13v8a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill="url(#mg)" stroke="#1E3A2C" stroke-width="1.5" stroke-linejoin="round"/><path d="M17 9h1.6a2.4 2.4 0 0 1 0 4.8H17" fill="none" stroke="#1E3A2C" stroke-width="1.5"/><path d="M8 2.6c-.8 1 .8 1.6 0 2.6M12 2.6c-.8 1 .8 1.6 0 2.6" fill="none" stroke="#1E3A2C" stroke-width="1.1" stroke-linecap="round"/></svg>
   </section>
 
   <section class="band get" aria-label="Download TrailSafe">
@@ -98,13 +129,6 @@
       <p class="quiet">Free for you and your community.</p>
     </div>
   </section>
-
-  <section class="closing" aria-label="For community leaders">
-    <div class="wrap">
-      <h2>Lead a trail community?<br>Set yours up.</h2>
-      <p><a class="btn-light" href="mailto:jansen@trailsafety.app?subject=Setting%20up%20my%20trail%20community">Write to us</a></p>
-    </div>
-  </section>
 </main>
 
 <footer>
@@ -114,7 +138,6 @@
       <p class="honest">Not an emergency service. In an emergency, always call 112 as well.</p>
     </div>
     <nav aria-label="Footer">
-      <a href="/partners/">Partners</a>
       <a href="/support/">Support</a>
       <a href="privacy.html">Privacy</a>
       <a href="terms.html">Terms</a>
