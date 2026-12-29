@@ -1136,7 +1136,7 @@ const TRAIL_STYLE = (url) => ({
 let outMap = null, outTimer = null
 // wf-39 Out now, per community since wf-67: the list counts each person once, in their own community (a map file's rectangle overlaps
 // its neighbours, so counting by map counted some people twice). The dots stay anonymous: no name, no community. A community opens the
-// map it is linked to, with every dot on that map.
+// map its members out are on (the server says roughly where, to about 11 km), its own linked map first; with nobody to show, the linked map.
 async function viewOutNow(communityId) {
   if (outMap) { outMap.remove(); outMap = null }
   clearTimeout(outTimer)
@@ -1144,9 +1144,16 @@ async function viewOutNow(communityId) {
   if (!maps.length) return shell('out-now', `<h1>Out now</h1><p class="hint">There is no uploaded map yet.</p>`)
   if (!mapProtocol) { mapProtocol = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', mapProtocol.tile) }
   const cur = firstC.find((c) => c.community_id === communityId) || [...firstC].sort((a, b) => b.out - a.out)[0]
-  const m = maps.find((x) => x.id === cur?.region_id) || maps[0]
-  const { url, hdr } = await openMapFile(m.file)
-  const inside = (p) => hdr && p.lat != null && p.lng >= hdr.minLon && p.lng <= hdr.maxLon && p.lat >= hdr.minLat && p.lat <= hdr.maxLat
+  const linked = maps.find((x) => x.id === cur?.region_id) || maps[0]
+  const covers = (h, lat, lng) => !!h && lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat
+  const theirs = (h) => (cur?.places || []).filter(([lat, lng]) => covers(h, lat, lng))
+  let m = linked, open = await openMapFile(linked.file)
+  if (cur?.places?.length && !theirs(open.hdr).length) for (const x of maps.filter((y) => y.id !== linked.id)) {   // away from their own map: find the one they are on
+    const o = await openMapFile(x.file)
+    if (theirs(o.hdr).length) { m = x; open = o; break }
+  }
+  const { url, hdr } = open
+  const inside = (p) => p.lat != null && covers(hdr, p.lat, p.lng)
   const side = (cs) => {
     const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     const out = cs.filter((c) => c.out).sort((a, b) => b.out - a.out || a.name.localeCompare(b.name)), none = cs.filter((c) => !c.out)
@@ -1164,7 +1171,9 @@ async function viewOutNow(communityId) {
       ${rows.map((c) => `<tr><td><a href="#/out-now/${c.community_id}"><b>${esc(c.name)}</b></a></td><td>${c.members}</td><td>${now[c.community_id] || 0}</td><td>${c.outings}</td></tr>`).join('')}</table>
       <p class="hint">An outing is every time a member pressed Out, even for a minute, counted in their own community. Today included.</p>`
   }
-  const onmap = (pts) => `Map: <b>${esc(m.name)}</b>${cur?.out ? `, where ${esc(cur.name)} is` : ''}. Dots on it now, from any community: ${pts.filter(inside).length}.`
+  const where = () => !cur?.out ? '' : theirs(hdr).length ? `, where ${esc(cur.name)} is out`
+    : cur.places?.length ? `. ${esc(cur.name)} is out somewhere no uploaded map covers` : ''
+  const onmap = (pts) => `Map: <b>${esc(m.name)}</b>${where()}. Dots on it now, from any community: ${pts.filter(inside).length}.`
   const fc = (pts) => ({ type: 'FeatureCollection', features: pts.filter((p) => p.lat != null).map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) })
   shell('out-now', `<h1>Out now</h1><p class="hint">Members out on the trails right now, counted in their own community. On the map they are anonymous dots: no names, the same view a member has from home. Members who hide their location are counted, with no dot.</p>
     <p id="onmap" class="muted" style="margin:0 0 10px">${onmap(first)}</p>
@@ -1172,7 +1181,8 @@ async function viewOutNow(communityId) {
   const map = (outMap = new maplibregl.Map({ container: 'tamap', style: TRAIL_STYLE(url), center: hdr ? [(hdr.minLon + hdr.maxLon) / 2, (hdr.minLat + hdr.maxLat) / 2] : [22.46, -33.96], zoom: 10, attributionControl: { compact: true } }))
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
   map.on('load', () => {
-    const here = first.filter(inside)   // zoom to where people are; the whole map when nobody is out on it
+    const all = first.filter(inside), own = all.filter((p) => theirs(hdr).some(([lat, lng]) => Math.abs(p.lat - lat) <= 0.051 && Math.abs(p.lng - lng) <= 0.051))
+    const here = own.length ? own : all   // zoom to where this community is, else to where people are; the whole map when nobody is out on it
     if (here.length) map.fitBounds([[Math.min(...here.map((p) => p.lng)), Math.min(...here.map((p) => p.lat))], [Math.max(...here.map((p) => p.lng)), Math.max(...here.map((p) => p.lat))]], { padding: 80, maxZoom: 13, animate: false })
     else if (hdr) map.fitBounds([[hdr.minLon, hdr.minLat], [hdr.maxLon, hdr.maxLat]], { padding: 20, animate: false })
     map.addSource('out', { type: 'geojson', data: fc(first) })
